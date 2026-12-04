@@ -61,6 +61,33 @@ export default function BilliardsCanvas({
   onConfirmBallInHand,
 }: BilliardsCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const texturesRef = useRef<{
+    mahogany: HTMLImageElement | null;
+    ebony: HTMLImageElement | null;
+    clothWeave: HTMLImageElement | null;
+  }>({
+    mahogany: null,
+    ebony: null,
+    clothWeave: null,
+  });
+
+  // Preload seamless 3D material textures once
+  useEffect(() => {
+    const loadImg = (
+      src: string,
+      key: 'mahogany' | 'ebony' | 'clothWeave'
+    ) => {
+      const img = new Image();
+      img.src = src;
+      img.onload = () => {
+        texturesRef.current[key] = img;
+      };
+    };
+    loadImg('/assets/wood-mahogany-grain.jpg', 'mahogany');
+    loadImg('/assets/wood-ebony-carbon.jpg', 'ebony');
+    loadImg('/assets/cloth-weave-texture.jpg', 'clothWeave');
+  }, []);
+
   const dragStateRef = useRef<{
     active: boolean;
     pointerId: number;
@@ -137,42 +164,136 @@ export default function BilliardsCanvas({
       const pw = table.playWidth;
       const ph = table.playHeight;
       const balls = ballsRef.current;
+      const hq = settings.highQualityGraphics;
 
       ctx.clearRect(0, 0, totalW, totalH);
 
-      // 1. Outer Wood Cabinet Frame with rounded corners
+      // 1. Sculpted 3D Hardwood Cabinet Frame with Real Wood Grain & Piano Lacquer Sheen
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(0, 0, totalW, totalH, 28);
+      ctx.clip();
+
       const frameGrad = ctx.createLinearGradient(0, 0, totalW, totalH);
       frameGrad.addColorStop(0, table.railColorSecondary);
-      frameGrad.addColorStop(0.5, table.railColorPrimary);
+      frameGrad.addColorStop(0.32, table.railColorPrimary);
+      frameGrad.addColorStop(0.68, table.railColorPrimary);
       frameGrad.addColorStop(1, table.railColorSecondary);
-
       ctx.fillStyle = frameGrad;
-      ctx.beginPath();
-      ctx.roundRect(0, 0, totalW, totalH, 26);
-      ctx.fill();
+      ctx.fillRect(0, 0, totalW, totalH);
 
-      // Subtle outer metallic/wood bevel border
-      ctx.strokeStyle =
+      // Blend real seamless wood grain texture (Mahogany for Russian, Ebony-Carbon for Pool)
+      const woodImg =
         table.mode === 'russian'
-          ? 'rgba(212, 175, 55, 0.45)'
-          : 'rgba(203, 213, 225, 0.35)';
-      ctx.lineWidth = 3;
-      ctx.stroke();
+          ? texturesRef.current.mahogany
+          : texturesRef.current.ebony;
+      if (hq && woodImg && woodImg.complete && woodImg.naturalWidth > 0) {
+        ctx.save();
+        ctx.globalAlpha = table.mode === 'russian' ? 0.34 : 0.28;
+        ctx.globalCompositeOperation = 'soft-light';
+        const pat = ctx.createPattern(woodImg, 'repeat');
+        if (pat) {
+          ctx.fillStyle = pat;
+          ctx.fillRect(0, 0, totalW, totalH);
+        }
+        ctx.restore();
+      }
 
-      // Corner & Side Metallic Plates (Chrome for Pool, Brass for Russian)
-      ctx.save();
-      ctx.fillStyle = table.metalTrimColor;
+      // 3D Rounded Wood Rail Bevel Lighting (top/left specular sheen + bottom/right deep bevel)
+      if (hq) {
+        const topRailSheen = ctx.createLinearGradient(0, 0, 0, rw);
+        topRailSheen.addColorStop(0, 'rgba(255, 255, 255, 0.24)');
+        topRailSheen.addColorStop(0.28, 'rgba(255, 255, 255, 0.09)');
+        topRailSheen.addColorStop(0.82, 'rgba(0, 0, 0, 0.22)');
+        topRailSheen.addColorStop(1, 'rgba(0, 0, 0, 0.55)');
+        ctx.fillStyle = topRailSheen;
+        ctx.fillRect(0, 0, totalW, rw);
+
+        const botRailSheen = ctx.createLinearGradient(0, totalH - rw, 0, totalH);
+        botRailSheen.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
+        botRailSheen.addColorStop(0.4, 'rgba(0, 0, 0, 0.06)');
+        botRailSheen.addColorStop(1, 'rgba(0, 0, 0, 0.62)');
+        ctx.fillStyle = botRailSheen;
+        ctx.fillRect(0, totalH - rw, totalW, rw);
+      }
+
+      // 3D Cast Metal & Tooled Leather Pocket Castings (Brushed Chrome for Pool, Antique Brass for Russian)
       for (const p of table.pockets) {
         const px = rw + p.x;
         const py = rw + p.y;
+        const castR = p.visualRadius + 13;
+
+        // Outer recessed wood socket shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
         ctx.beginPath();
-        ctx.arc(px, py, p.visualRadius + 9, 0, Math.PI * 2);
+        ctx.arc(px, py, castR + 2, 0, Math.PI * 2);
         ctx.fill();
+
+        // Multi-stop 3D brushed metallic casting
+        const metalGrad = ctx.createLinearGradient(
+          px - castR,
+          py - castR,
+          px + castR,
+          py + castR
+        );
+        if (table.mode === 'russian') {
+          metalGrad.addColorStop(0, '#fef08a');
+          metalGrad.addColorStop(0.35, '#d4af37');
+          metalGrad.addColorStop(0.7, '#92400e');
+          metalGrad.addColorStop(1, '#451a03');
+        } else {
+          metalGrad.addColorStop(0, '#f8fafc');
+          metalGrad.addColorStop(0.35, '#94a3b8');
+          metalGrad.addColorStop(0.7, '#475569');
+          metalGrad.addColorStop(1, '#0f172a');
+        }
+        ctx.fillStyle = metalGrad;
+        ctx.beginPath();
+        ctx.arc(px, py, castR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Stitched dark leather inner pocket collar
+        ctx.fillStyle = table.mode === 'russian' ? '#29150c' : '#111827';
+        ctx.beginPath();
+        ctx.arc(px, py, p.visualRadius + 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Decorative 3D metallic rivets on corner/side castings
+        if (hq) {
+          for (let a = 0; a < 4; a++) {
+            const ang = (a * Math.PI) / 2 + Math.PI / 4;
+            const rx = px + Math.cos(ang) * (castR - 3.6);
+            const ry = py + Math.sin(ang) * (castR - 3.6);
+            ctx.fillStyle = 'rgba(255,255,255,0.65)';
+            ctx.beginPath();
+            ctx.arc(rx, ry, 1.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
       }
-      // Restore inner wood edge where playfield sits
+
+      // Outer 3D Luxury Cabinet Bezel Trim
+      ctx.strokeStyle =
+        table.mode === 'russian'
+          ? 'rgba(251, 191, 36, 0.5)'
+          : 'rgba(226, 232, 240, 0.42)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(1.5, 1.5, totalW - 3, totalH - 3, 27);
+      ctx.stroke();
+
+      // Inner recessed golden/chrome inlay line along rail perimeter
+      ctx.strokeStyle =
+        table.mode === 'russian'
+          ? 'rgba(212, 175, 55, 0.28)'
+          : 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(7, 7, totalW - 14, totalH - 14, 22);
+      ctx.stroke();
       ctx.restore();
 
-      // 2. Baize Cloth Playfield
+      // 2. Baize Cloth Playfield with Real Simonis Wool Weave & Overhead Arena Chandelier Light
       ctx.save();
       ctx.translate(rw, rw);
 
@@ -180,25 +301,92 @@ export default function BilliardsCanvas({
       const clothGrad = ctx.createRadialGradient(
         pw * 0.5,
         ph * 0.5,
-        ph * 0.08,
+        ph * 0.05,
         pw * 0.5,
         ph * 0.5,
-        pw * 0.72
+        pw * 0.74
       );
       clothGrad.addColorStop(0, table.clothColorPrimary);
+      clothGrad.addColorStop(0.65, table.clothColorPrimary);
       clothGrad.addColorStop(1, table.clothColorSecondary);
 
       ctx.fillStyle = clothGrad;
       ctx.fillRect(-14, -14, pw + 28, ph + 28);
 
-      // Cushion Rubber Banks (beveled strips along each cushion segment)
-      ctx.fillStyle = table.clothCushionColor;
+      // Blend real woven baize textile texture
+      const clothImg = texturesRef.current.clothWeave;
+      if (hq && clothImg && clothImg.complete && clothImg.naturalWidth > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.13;
+        ctx.globalCompositeOperation = 'overlay';
+        const cPat = ctx.createPattern(clothImg, 'repeat');
+        if (cPat) {
+          ctx.fillStyle = cPat;
+          ctx.fillRect(-14, -14, pw + 28, ph + 28);
+        }
+        ctx.restore();
+      }
+
+      // Soft warm overhead arena spotlight cone across center slate
+      if (hq) {
+        const lampGlow = ctx.createRadialGradient(
+          pw * 0.5,
+          ph * 0.5,
+          10,
+          pw * 0.5,
+          ph * 0.5,
+          pw * 0.46
+        );
+        lampGlow.addColorStop(0, 'rgba(255, 251, 235, 0.11)');
+        lampGlow.addColorStop(0.6, 'rgba(255, 251, 235, 0.03)');
+        lampGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = lampGlow;
+        ctx.fillRect(0, 0, pw, ph);
+      }
+
+      // Subtle watermark crest in center of cloth
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(pw * 0.5, ph * 0.5, 34, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // 3D Cushion Cast Shadows onto Slate Playfield
+      if (hq) {
+        const topShad = ctx.createLinearGradient(0, 0, 0, 15);
+        topShad.addColorStop(0, 'rgba(0, 0, 0, 0.48)');
+        topShad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = topShad;
+        ctx.fillRect(0, 0, pw, 15);
+
+        const botShad = ctx.createLinearGradient(0, ph - 13, 0, ph);
+        botShad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        botShad.addColorStop(1, 'rgba(0, 0, 0, 0.42)');
+        ctx.fillStyle = botShad;
+        ctx.fillRect(0, ph - 13, pw, 13);
+
+        const leftShad = ctx.createLinearGradient(0, 0, 14, 0);
+        leftShad.addColorStop(0, 'rgba(0, 0, 0, 0.44)');
+        leftShad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = leftShad;
+        ctx.fillRect(0, 0, 14, ph);
+
+        const rightShad = ctx.createLinearGradient(pw - 14, 0, pw, 0);
+        rightShad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        rightShad.addColorStop(1, 'rgba(0, 0, 0, 0.44)');
+        ctx.fillStyle = rightShad;
+        ctx.fillRect(pw - 14, 0, 14, ph);
+      }
+
+      // 3D Sculpted Cushion Rubber Banks (beveled strips + crisp top nose highlight)
       for (const seg of table.cushions) {
         ctx.beginPath();
         const dx = seg.bx - seg.ax;
         const dy = seg.by - seg.ay;
         const isHoriz = Math.abs(dx) > Math.abs(dy);
-        const depth = 13;
+        const depth = 13.5;
         if (isHoriz) {
           const sign = seg.ay === 0 ? -1 : 1;
           ctx.moveTo(seg.ax - 8, seg.ay + sign * depth);
@@ -213,30 +401,32 @@ export default function BilliardsCanvas({
           ctx.lineTo(seg.ax, seg.ay);
         }
         ctx.closePath();
+        ctx.fillStyle = table.clothCushionColor;
         ctx.fill();
+
+        // 3D Nose edge specular rim on cushion face
+        if (hq) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(seg.ax, seg.ay);
+          ctx.lineTo(seg.bx, seg.by);
+          ctx.stroke();
+        }
       }
 
-      // Inner rail shadow on cloth
-      if (settings.highQualityGraphics) {
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
-        ctx.lineWidth = 6;
-        ctx.strokeRect(0, 0, pw, ph);
-      }
-
-      // Diamond sights on wooden rails
-      ctx.fillStyle =
-        table.mode === 'pool' ? '#e2e8f0' : '#ebd598';
+      // 3D Beveled Mother-of-Pearl / Gold Diamond Sights on Wooden Rails
       const diamondOffset = rw * 0.52;
       for (let i = 1; i <= 7; i++) {
         if (i === 4) continue; // Center pocket
         const sx = (pw / 8) * i;
-        drawDiamond(ctx, sx, -diamondOffset, 4);
-        drawDiamond(ctx, sx, ph + diamondOffset, 4);
+        drawDiamond3D(ctx, sx, -diamondOffset, 4.6, table.mode);
+        drawDiamond3D(ctx, sx, ph + diamondOffset, 4.6, table.mode);
       }
       for (let j = 1; j <= 3; j++) {
         const sy = (ph / 4) * j;
-        drawDiamond(ctx, -diamondOffset, sy, 4);
-        drawDiamond(ctx, pw + diamondOffset, sy, 4);
+        drawDiamond3D(ctx, -diamondOffset, sy, 4.6, table.mode);
+        drawDiamond3D(ctx, pw + diamondOffset, sy, 4.6, table.mode);
       }
 
       // Head string ("Линия дома") & Foot spot markings
@@ -270,30 +460,79 @@ export default function BilliardsCanvas({
         hasClearedPoolGroup(balls, activePlayer.group);
 
       for (const p of table.pockets) {
-        // Deep hole
+        // 3D Slate Cutout Lip Rim
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.visualRadius + 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Deep 3D Abyssal Hole
         const pGrad = ctx.createRadialGradient(
-          p.x,
-          p.y,
-          p.visualRadius * 0.15,
+          p.x + 2,
+          p.y + 2,
+          p.visualRadius * 0.1,
           p.x,
           p.y,
           p.visualRadius
         );
-        pGrad.addColorStop(0, '#030712');
-        pGrad.addColorStop(0.8, '#0f172a');
-        pGrad.addColorStop(1, '#1e293b');
+        pGrad.addColorStop(0, '#010309');
+        pGrad.addColorStop(0.65, '#070d19');
+        pGrad.addColorStop(0.9, '#131d2e');
+        pGrad.addColorStop(1, '#263346');
         ctx.fillStyle = pGrad;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.visualRadius, 0, Math.PI * 2);
         ctx.fill();
 
-        // Russian Pyramid classic woven cord net rim!
-        if (table.mode === 'russian') {
-          ctx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([3, 3]);
+        // Subtle 3D woven pocket net mesh inside pocket wall
+        if (hq) {
+          ctx.save();
           ctx.beginPath();
-          ctx.arc(p.x, p.y, p.visualRadius - 2.5, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, p.visualRadius - 1, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.strokeStyle =
+            table.mode === 'russian'
+              ? 'rgba(212, 175, 55, 0.24)'
+              : 'rgba(148, 163, 184, 0.14)';
+          ctx.lineWidth = 0.9;
+          for (let k = -p.visualRadius; k <= p.visualRadius; k += 5.5) {
+            ctx.beginPath();
+            ctx.moveTo(p.x + k, p.y - p.visualRadius);
+            ctx.lineTo(p.x + k + 7, p.y + p.visualRadius);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(p.x + k, p.y + p.visualRadius);
+            ctx.lineTo(p.x + k + 7, p.y - p.visualRadius);
+            ctx.stroke();
+          }
+          // Re-darken center bottom of pocket so net only shows along pocket walls
+          const abyss = ctx.createRadialGradient(
+            p.x,
+            p.y,
+            1,
+            p.x,
+            p.y,
+            p.visualRadius * 0.78
+          );
+          abyss.addColorStop(0, 'rgba(1, 3, 9, 0.96)');
+          abyss.addColorStop(1, 'rgba(1, 3, 9, 0)');
+          ctx.fillStyle = abyss;
+          ctx.fillRect(
+            p.x - p.visualRadius,
+            p.y - p.visualRadius,
+            p.visualRadius * 2,
+            p.visualRadius * 2
+          );
+          ctx.restore();
+        }
+
+        // Russian Pyramid classic braided golden cord rim!
+        if (table.mode === 'russian') {
+          ctx.strokeStyle = 'rgba(234, 179, 8, 0.45)';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([3, 2.5]);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.visualRadius - 1.8, 0, Math.PI * 2);
           ctx.stroke();
           ctx.setLineDash([]);
         }
@@ -390,16 +629,44 @@ export default function BilliardsCanvas({
         }
       }
 
-      // 6. Ball drop shadows (drawn underneath all balls first)
-      if (settings.highQualityGraphics) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      // 6. Dual-Layer 3D Ground Shadows (Soft directional arena shadow + tight AO contact shadow)
+      if (hq) {
         for (const b of balls) {
           if (b.pocketed) continue;
-          // Offset slightly away from overhead center lamp
-          const ox = ((b.x - pw * 0.5) / pw) * 5 + 2;
-          const oy = ((b.y - ph * 0.5) / ph) * 5 + 3;
+          const r = b.radius;
+          // Directional shadow cast outward from overhead center chandelier
+          const ox = ((b.x - pw * 0.5) / pw) * 6.5 + 1.8;
+          const oy = ((b.y - ph * 0.5) / ph) * 6.5 + 2.6;
+          const dirShadow = ctx.createRadialGradient(
+            b.x + ox,
+            b.y + oy,
+            r * 0.18,
+            b.x + ox,
+            b.y + oy,
+            r * 1.28
+          );
+          dirShadow.addColorStop(0, 'rgba(0, 0, 0, 0.44)');
+          dirShadow.addColorStop(0.65, 'rgba(0, 0, 0, 0.22)');
+          dirShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = dirShadow;
           ctx.beginPath();
-          ctx.arc(b.x + ox, b.y + oy, b.radius * 0.98, 0, Math.PI * 2);
+          ctx.arc(b.x + ox, b.y + oy, r * 1.28, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Tight dark Ambient Occlusion (AO) contact shadow right beneath sphere base
+          const aoShadow = ctx.createRadialGradient(
+            b.x,
+            b.y + 1,
+            r * 0.1,
+            b.x,
+            b.y + 1,
+            r * 0.88
+          );
+          aoShadow.addColorStop(0, 'rgba(0, 0, 0, 0.68)');
+          aoShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = aoShadow;
+          ctx.beginPath();
+          ctx.arc(b.x, b.y + 1, r * 0.88, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -608,14 +875,16 @@ export default function BilliardsCanvas({
           }
           ctx.restore();
 
-          // Draw Tapered Cue Stick behind striker ball
+          // Draw 3D Cylindrical Cue Stick behind striker ball
           drawCueStick(
             ctx,
             prediction.cueStart,
             aimAngle,
             pullPower,
             table.ballRadius,
-            cueSkin
+            cueSkin,
+            table.mode,
+            hq
           );
 
           // 2.8x Sniper Aim Magnifier Lens (PIP) when locked onto a target ball
@@ -1011,12 +1280,36 @@ export default function BilliardsCanvas({
   );
 }
 
-function drawDiamond(
+function drawDiamond3D(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  size: number
+  size: number,
+  mode: 'pool' | 'russian'
 ) {
+  ctx.save();
+  // Dark inlay bezel socket
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.beginPath();
+  ctx.moveTo(x, y - (size + 1) * 0.72);
+  ctx.lineTo(x + size + 1, y);
+  ctx.lineTo(x, y + (size + 1) * 0.72);
+  ctx.lineTo(x - size - 1, y);
+  ctx.closePath();
+  ctx.fill();
+
+  // Mother-of-pearl / Brass 3D faceted diamond
+  const dGrad = ctx.createLinearGradient(x - size, y - size, x + size, y + size);
+  if (mode === 'russian') {
+    dGrad.addColorStop(0, '#fef9c3');
+    dGrad.addColorStop(0.5, '#eab308');
+    dGrad.addColorStop(1, '#854d0e');
+  } else {
+    dGrad.addColorStop(0, '#ffffff');
+    dGrad.addColorStop(0.5, '#cbd5e1');
+    dGrad.addColorStop(1, '#64748b');
+  }
+  ctx.fillStyle = dGrad;
   ctx.beginPath();
   ctx.moveTo(x, y - size * 0.7);
   ctx.lineTo(x + size, y);
@@ -1024,6 +1317,7 @@ function drawDiamond(
   ctx.lineTo(x - size, y);
   ctx.closePath();
   ctx.fill();
+  ctx.restore();
 }
 
 function drawBall(
@@ -1036,90 +1330,189 @@ function drawBall(
   ctx.save();
   ctx.translate(b.x, b.y);
 
-  // Clip circle
+  // Clip sphere silhouette
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.clip();
 
+  // 1. Phenolic Resin Base Material (Aramith warm ivory vs saturated solid pigment)
   if (mode === 'pool' && b.isStripe) {
-    // Ivory base + colored stripe band rotated slightly by roll
-    ctx.fillStyle = '#f8fafc';
+    const ivoryGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r);
+    ivoryGrad.addColorStop(0, '#ffffff');
+    ivoryGrad.addColorStop(0.68, '#f6f2e6');
+    ivoryGrad.addColorStop(1, '#cbd5e1');
+    ctx.fillStyle = ivoryGrad;
     ctx.fillRect(-r, -r, r * 2, r * 2);
+
+    // 3D Curved Stripe Band rotating across sphere
+    ctx.save();
+    ctx.rotate((b.rollX - b.rollY) * 0.28);
+    const bandShift = Math.sin(b.rollY * 0.7) * r * 0.16;
+    ctx.fillStyle = b.color;
+    ctx.beginPath();
+    ctx.ellipse(0, bandShift, r * 1.12, r * 0.58, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  } else if (mode === 'russian' && b.id !== 0) {
+    // Classic Heavy Russian Pyramid Warm Elephant Ivory Sphere
+    const rusIvory = ctx.createRadialGradient(-r * 0.28, -r * 0.28, r * 0.08, 0, 0, r);
+    rusIvory.addColorStop(0, '#fffdf7');
+    rusIvory.addColorStop(0.55, '#f4ebd6');
+    rusIvory.addColorStop(0.88, '#d6c7a5');
+    rusIvory.addColorStop(1, '#9c8c69');
+    ctx.fillStyle = rusIvory;
+    ctx.fillRect(-r, -r, r * 2, r * 2);
+  } else if (b.id === 0 && mode === 'pool') {
+    // Pro-Cup White Phenolic Cue Ball
+    const cueIvory = ctx.createRadialGradient(-r * 0.28, -r * 0.28, r * 0.08, 0, 0, r);
+    cueIvory.addColorStop(0, '#ffffff');
+    cueIvory.addColorStop(0.65, '#f4f4f0');
+    cueIvory.addColorStop(1, '#c8ccd4');
+    ctx.fillStyle = cueIvory;
+    ctx.fillRect(-r, -r, r * 2, r * 2);
+  } else {
+    // Rich solid pigment (Pool solids 1..8 or Russian imperial burgundy cue ball 0)
+    ctx.fillStyle = b.color;
+    ctx.fillRect(-r, -r, r * 2, r * 2);
+  }
+
+  // 2. Pro-Cup Red Measles Spots on Pool Cue Ball (3D spherical rotation)
+  if (b.id === 0 && mode === 'pool') {
+    const spots = [
+      { ax: b.rollX, ay: b.rollY },
+      { ax: b.rollX + 2.09, ay: b.rollY + 1.1 },
+      { ax: b.rollX + 4.18, ay: b.rollY - 1.1 },
+    ];
+    ctx.fillStyle = '#dc2626';
+    for (const sp of spots) {
+      const sx = Math.sin(sp.ax) * r * 0.56;
+      const sy = Math.cos(sp.ay) * r * 0.56;
+      const dist = Math.hypot(sx, sy) / r;
+      if (dist < 0.78) {
+        const tilt = Math.sqrt(Math.max(0.25, 1 - dist * dist));
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(Math.atan2(sy, sx));
+        ctx.scale(tilt, 1);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.145, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  } else if (b.id === 0 && mode === 'russian') {
+    // Subtle gold-crest ring on Russian Imperial Burgundy Striker Ball
+    const sx = Math.sin(b.rollX) * r * 0.34;
+    const sy = Math.cos(b.rollY) * r * 0.34;
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.42)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r * 0.28, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 3. Number Medallion with True 3D Spherical Foreshortening for Balls 1..15
+  if (b.id >= 1) {
+    const offX = Math.sin(b.rollX) * r * 0.36;
+    const offY = Math.cos(b.rollY) * r * 0.34;
+    const normD = Math.min(0.88, Math.hypot(offX, offY) / r);
+    const cosTilt = Math.sqrt(Math.max(0.38, 1 - normD * normD * 0.85));
+    const tiltAngle = Math.atan2(offY, offX);
 
     ctx.save();
-    ctx.rotate((b.rollX + b.rollY) * 0.25);
-    ctx.fillStyle = b.color;
-    ctx.fillRect(-r, -r * 0.56, r * 2, r * 1.12);
-    ctx.restore();
-  } else {
-    ctx.fillStyle = b.color;
-    ctx.fillRect(-r, -r, r * 2, r * 2);
-  }
-
-  // Cue ball red spot (Pool) or subtle burgundy ring (Russian cue ball 0)
-  if (b.id === 0 && mode === 'pool') {
-    const dotX = Math.sin(b.rollX) * r * 0.38;
-    const dotY = Math.cos(b.rollY) * r * 0.38;
-    ctx.fillStyle = '#dc2626';
-    ctx.beginPath();
-    ctx.arc(dotX, dotY, r * 0.16, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Number medallion for balls 1..15
-  if (b.id >= 1) {
-    const offX = Math.sin(b.rollX) * r * 0.2;
-    const offY = Math.cos(b.rollY) * r * 0.2;
+    ctx.translate(offX, offY);
+    ctx.rotate(tiltAngle);
+    ctx.scale(cosTilt, 1);
+    ctx.rotate(-tiltAngle);
 
     if (mode === 'pool') {
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(offX, offY, r * 0.44, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.46, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = '#0f172a';
-      ctx.font = `bold ${Math.round(r * 0.56)}px system-ui, sans-serif`;
+      ctx.fillStyle = '#090d16';
+      ctx.font = `800 ${Math.round(r * 0.56)}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(String(b.id), offX, offY + 0.5);
+      ctx.fillText(String(b.id), 0, 0.5);
     } else {
-      // Classic Russian Aramith black ring + serif/bold number on ivory ball
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
-      ctx.lineWidth = 0.9;
+      // Classic Russian Aramith double-crisp black ring + serif number on warm ivory
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
+      ctx.lineWidth = 1.15;
       ctx.beginPath();
-      ctx.arc(offX, offY, r * 0.46, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.fillStyle = '#111827';
-      ctx.font = `700 ${Math.round(r * 0.54)}px Georgia, serif`;
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `700 ${Math.round(r * 0.55)}px Georgia, serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(String(b.id), offX, offY + 0.5);
+      ctx.fillText(String(b.id), 0, 0.5);
     }
+    ctx.restore();
   }
 
-  // 3D Spherical shading + specular highlight
+  // 4. Multi-Layer 3D PBR Phenolic Glaze, Terminator Shadow & Dual Arena Softbox Reflections
   if (hq) {
+    // Deep 3D spherical lighting & terminator shadow
     const shadeGrad = ctx.createRadialGradient(
-      -r * 0.32,
-      -r * 0.32,
-      r * 0.1,
+      -r * 0.34,
+      -r * 0.34,
+      r * 0.06,
       0,
       0,
       r
     );
-    shadeGrad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
-    shadeGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.04)');
-    shadeGrad.addColorStop(0.8, 'rgba(0, 0, 0, 0.16)');
-    shadeGrad.addColorStop(1, 'rgba(0, 0, 0, 0.42)');
+    shadeGrad.addColorStop(0, 'rgba(255, 255, 255, 0.32)');
+    shadeGrad.addColorStop(0.28, 'rgba(255, 255, 255, 0.04)');
+    shadeGrad.addColorStop(0.68, 'rgba(0, 0, 0, 0.12)');
+    shadeGrad.addColorStop(0.9, 'rgba(0, 0, 0, 0.42)');
+    shadeGrad.addColorStop(1, 'rgba(0, 0, 0, 0.65)');
     ctx.fillStyle = shadeGrad;
     ctx.fillRect(-r, -r, r * 2, r * 2);
 
-    // Crisp glossy highlight dot
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    // Subtle colored bounce-light reflection from baize cloth onto bottom rim of sphere
+    const bounceGrad = ctx.createLinearGradient(0, r * 0.35, 0, r);
+    bounceGrad.addColorStop(0, 'rgba(255,255,255,0)');
+    bounceGrad.addColorStop(
+      1,
+      mode === 'pool'
+        ? 'rgba(56, 189, 248, 0.18)'
+        : 'rgba(52, 211, 153, 0.18)'
+    );
+    ctx.fillStyle = bounceGrad;
+    ctx.fillRect(-r, r * 0.35, r * 2, r * 0.65);
+
+    // Primary curved arena softbox reflection window
+    const specGrad = ctx.createLinearGradient(-r * 0.6, -r * 0.6, 0, 0);
+    specGrad.addColorStop(0, 'rgba(255, 255, 255, 0.88)');
+    specGrad.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
+    ctx.fillStyle = specGrad;
     ctx.beginPath();
-    ctx.ellipse(-r * 0.34, -r * 0.34, r * 0.22, r * 0.14, -Math.PI / 4, 0, Math.PI * 2);
+    ctx.ellipse(
+      -r * 0.33,
+      -r * 0.35,
+      r * 0.28,
+      r * 0.15,
+      -Math.PI / 4,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
+
+    // Pinpoint crisp specular hot-spot
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.beginPath();
+    ctx.arc(-r * 0.42, -r * 0.4, r * 0.075, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp micro-fresnel outer glass rim
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 0.4, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
   ctx.restore();
@@ -1131,34 +1524,41 @@ function drawCueStick(
   aimAngle: number,
   pullPower: number,
   ballRadius: number,
-  cueSkin: CueSkin
+  cueSkin: CueSkin,
+  mode: 'pool' | 'russian',
+  hq: boolean
 ) {
   ctx.save();
   ctx.translate(cuePos.x, cuePos.y);
   ctx.rotate(aimAngle + Math.PI); // Point backward behind striker ball
 
   const pullOffset = ballRadius + 9 + pullPower * 95;
-  const cueLength = 275;
-  const tipHalfW = 2.4;
-  const buttHalfW = 6.2;
+  const cueLength = 285;
+  const tipHalfW = 2.5;
+  const buttHalfW = 6.6;
 
-  // Cue shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+  // 1. Dynamic 3D Soft Cast Shadow on Cloth & Rail (drops deeper as player pulls back!)
+  const shadowLift = 4.5 + pullPower * 5;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
   ctx.beginPath();
-  ctx.moveTo(pullOffset, -tipHalfW + 4);
-  ctx.lineTo(pullOffset + cueLength, -buttHalfW + 5);
-  ctx.lineTo(pullOffset + cueLength, buttHalfW + 5);
-  ctx.lineTo(pullOffset, tipHalfW + 4);
+  ctx.moveTo(pullOffset + 2, -tipHalfW + shadowLift);
+  ctx.lineTo(pullOffset + cueLength + 3, -buttHalfW + shadowLift + 2);
+  ctx.lineTo(pullOffset + cueLength + 3, buttHalfW + shadowLift + 2);
+  ctx.lineTo(pullOffset + 2, tipHalfW + shadowLift);
   ctx.closePath();
   ctx.fill();
 
-  // Chalk tip + ferrule from unlocked CueSkin
-  ctx.fillStyle = cueSkin.tipColor;
-  ctx.fillRect(pullOffset, -tipHalfW, 4, tipHalfW * 2);
-  ctx.fillStyle = cueSkin.ferruleColor;
-  ctx.fillRect(pullOffset + 4, -tipHalfW - 0.2, 6, (tipHalfW + 0.2) * 2);
+  // Clip 3D Tapered Cylinder Silhouette (with domed leather tip & rounded bumper)
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(pullOffset + 1.5, 0, tipHalfW, Math.PI * 0.5, Math.PI * 1.5);
+  ctx.lineTo(pullOffset + cueLength - 3, -buttHalfW);
+  ctx.arc(pullOffset + cueLength - 3, 0, buttHalfW, -Math.PI * 0.5, Math.PI * 0.5);
+  ctx.lineTo(pullOffset + 1.5, tipHalfW);
+  ctx.closePath();
+  ctx.clip();
 
-  // Custom shaft stops
+  // Base wood/carbon shaft & butt gradient
   const shaftGrad = ctx.createLinearGradient(
     pullOffset + 10,
     0,
@@ -1166,23 +1566,91 @@ function drawCueStick(
     0
   );
   shaftGrad.addColorStop(0, cueSkin.shaftStops[0]);
-  shaftGrad.addColorStop(0.46, cueSkin.shaftStops[1]);
-  shaftGrad.addColorStop(0.54, cueSkin.shaftStops[2]);
+  shaftGrad.addColorStop(0.47, cueSkin.shaftStops[1]);
+  shaftGrad.addColorStop(0.52, cueSkin.shaftStops[2]);
   shaftGrad.addColorStop(1, cueSkin.shaftStops[3]);
-
   ctx.fillStyle = shaftGrad;
-  ctx.beginPath();
-  ctx.moveTo(pullOffset + 10, -tipHalfW - 0.2);
-  ctx.lineTo(pullOffset + cueLength, -buttHalfW);
-  ctx.lineTo(pullOffset + cueLength, buttHalfW);
-  ctx.lineTo(pullOffset + 10, tipHalfW + 0.2);
-  ctx.closePath();
-  ctx.fill();
+  ctx.fillRect(pullOffset - 2, -buttHalfW - 2, cueLength + 6, buttHalfW * 2 + 4);
 
-  // Metallic joint ring
-  const jointX = pullOffset + cueLength * 0.52;
+  const jointX = pullOffset + cueLength * 0.5;
+
+  // Mode-authentic luxury cue inlays & splices
+  if (hq) {
+    if (mode === 'russian') {
+      // Classic Russian Pyramid V-shaped Crown Wood Splices ("Коронные запилы")
+      const spliceColors = [cueSkin.shaftStops[3], cueSkin.ringColor];
+      for (let i = 0; i < 3; i++) {
+        const sx = jointX + 10 + i * 32;
+        const tipX = sx - 22;
+        ctx.fillStyle = spliceColors[i % spliceColors.length];
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath();
+        ctx.moveTo(sx + 24, -buttHalfW - 1);
+        ctx.lineTo(tipX, -0.9);
+        ctx.lineTo(sx + 24, -0.2);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(sx + 24, buttHalfW + 1);
+        ctx.lineTo(tipX, 0.9);
+        ctx.lineTo(sx + 24, 0.2);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } else {
+      // American Pool wrap + diamond inlays
+      const wrapStart = pullOffset + cueLength * 0.65;
+      const wrapEnd = pullOffset + cueLength * 0.86;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.fillRect(wrapStart, -buttHalfW, wrapEnd - wrapStart, buttHalfW * 2);
+
+      for (const dx of [jointX + 20, jointX + 38, wrapEnd + 14]) {
+        ctx.fillStyle = cueSkin.ringColor;
+        ctx.beginPath();
+        ctx.moveTo(dx - 5, 0);
+        ctx.lineTo(dx, -2.3);
+        ctx.lineTo(dx + 5, 0);
+        ctx.lineTo(dx, 2.3);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  // Chalked Kamui Leather Tip + Polished Ferrule
+  ctx.fillStyle = cueSkin.tipColor;
+  ctx.fillRect(pullOffset - 1, -buttHalfW, 4.8, buttHalfW * 2);
+  ctx.fillStyle = '#3b2314';
+  ctx.fillRect(pullOffset + 3.8, -buttHalfW, 1.5, buttHalfW * 2);
+  ctx.fillStyle = cueSkin.ferruleColor;
+  ctx.fillRect(pullOffset + 5.3, -buttHalfW, 6.5, buttHalfW * 2);
+
+  // Engraved Metallic Joint Collar + Twin Trim Rings
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(jointX - 3, -buttHalfW, 8.5, buttHalfW * 2);
   ctx.fillStyle = cueSkin.ringColor;
-  ctx.fillRect(jointX, -4.4, 5, 8.8);
+  ctx.fillRect(jointX - 1.5, -buttHalfW, 5.5, buttHalfW * 2);
 
+  // Rubber Bumper + Butt Ring
+  ctx.fillStyle = cueSkin.ringColor;
+  ctx.fillRect(pullOffset + cueLength - 9, -buttHalfW, 2.5, buttHalfW * 2);
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(pullOffset + cueLength - 6.5, -buttHalfW, 8, buttHalfW * 2);
+
+  // 2. Transverse 3D Cylindrical Gloss Shading along entire cue!
+  if (hq) {
+    const cylGrad = ctx.createLinearGradient(0, -buttHalfW, 0, buttHalfW);
+    cylGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.55)');
+    cylGrad.addColorStop(0.24, 'rgba(255, 255, 255, 0.48)');
+    cylGrad.addColorStop(0.4, 'rgba(255, 255, 255, 0.08)');
+    cylGrad.addColorStop(0.75, 'rgba(0, 0, 0, 0.25)');
+    cylGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.68)');
+    ctx.fillStyle = cylGrad;
+    ctx.fillRect(pullOffset - 2, -buttHalfW - 1, cueLength + 6, buttHalfW * 2 + 2);
+  }
+
+  ctx.restore();
   ctx.restore();
 }

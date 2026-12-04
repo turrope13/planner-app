@@ -31,6 +31,7 @@ import {
   loadTournamentState,
   RankInfo,
 } from '@/lib/tournament';
+import { Badge3D } from '@/components/Graphics3D';
 
 interface MainHubViewProps {
   settings: GlobalSettings;
@@ -168,16 +169,18 @@ export default function MainHubView({
       <div className="pointer-events-none fixed -bottom-24 -right-24 w-96 h-96 rounded-full bg-emerald-500/15 blur-3xl" />
 
       {/* TOP BAR */}
-      <header className="relative z-10 flex items-center justify-between px-4 sm:px-8 py-3 border-b border-white/10 bg-black/30 backdrop-blur-md">
+      <header className="relative z-10 flex items-center justify-between px-4 sm:px-8 py-3 border-b border-white/10 bg-black/40 backdrop-blur-md">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 font-black flex items-center justify-center text-lg shadow-lg shadow-amber-500/25">
-            8•П
-          </div>
+          <img
+            src="/android-chrome-512x512.png"
+            alt="Бильярд 2-в-1"
+            className="w-11 h-11 rounded-2xl object-cover border border-amber-400/60 shadow-[0_4px_16px_rgba(245,158,11,0.35)]"
+          />
           <div>
             <h1 className="text-base sm:text-xl font-black tracking-tight flex items-center gap-2">
               <span>БИЛЬЯРД 2-в-1</span>
               <span className="hidden sm:inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30">
-                Android Edition
+                3D Deluxe Edition
               </span>
             </h1>
             <p className="text-[11px] text-slate-400">
@@ -245,73 +248,79 @@ export default function MainHubView({
             whileHover={{ y: -4 }}
             whileTap={{ scale: 0.985 }}
             onClick={() => onSelectMode('pool')}
-            className="group text-left relative overflow-hidden rounded-3xl p-5 sm:p-6 bg-gradient-to-br from-[#0e3f6e]/90 via-[#0a294a]/95 to-slate-950 border-2 border-sky-400/35 hover:border-sky-300 shadow-[0_16px_40px_rgba(2,132,199,0.22)] flex flex-col justify-between min-h-[250px] transition"
+            className="group text-left relative overflow-hidden rounded-3xl p-5 sm:p-6 bg-slate-950 border-2 border-sky-400/40 hover:border-sky-300 shadow-[0_20px_50px_rgba(2,132,199,0.28)] flex flex-col justify-between min-h-[290px] transition"
           >
-            {/* Decorative Pool Balls Graphic */}
-            <div className="pointer-events-none absolute -right-4 -top-4 flex items-center opacity-90">
-              <div className="w-16 h-16 rounded-full bg-gradient-to-br from-yellow-300 to-amber-500 shadow-lg flex items-center justify-center border-2 border-white/30 translate-x-4 translate-y-4">
-                <span className="w-6 h-6 rounded-full bg-white text-slate-950 text-xs font-black flex items-center justify-center">
-                  1
-                </span>
+            {/* Photorealistic 3D Pool Balls Hero Art Background */}
+            <img
+              src="/assets/hero-pool-balls-3d.png"
+              alt="Американский пул 3D"
+              className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center opacity-55 group-hover:scale-105 group-hover:opacity-65 transition duration-500"
+            />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050b16] via-[#071a33]/80 to-[#071a33]/35" />
+
+            <div className="relative z-10 flex items-start justify-between gap-3">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/25 backdrop-blur-md border border-sky-300/40 text-sky-100 text-[11px] font-extrabold uppercase tracking-wider shadow">
+                <span>Раздел 1</span> • <span>8-Ball Pool 3D</span>
               </div>
-              <div className="w-20 h-20 rounded-full bg-gradient-to-br from-neutral-700 via-neutral-900 to-black shadow-2xl flex items-center justify-center border-2 border-white/20">
-                <span className="w-8 h-8 rounded-full bg-white text-slate-950 text-sm font-black flex items-center justify-center">
-                  8
-                </span>
-              </div>
+              <img
+                src="/assets/icon-trophy-pool-3d.png"
+                alt="Кубок Пула"
+                className="w-12 h-12 rounded-2xl object-cover border border-sky-300/40 shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+              />
             </div>
 
-            <div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-400/20 border border-sky-300/30 text-sky-200 text-[11px] font-extrabold uppercase tracking-wider">
-                <span>Раздел 1</span> • <span>8-Ball Pool</span>
-              </div>
-
-              <h2 className="text-xl sm:text-2xl font-black mt-3 tracking-tight text-white group-hover:text-sky-200 transition">
+            <div className="relative z-10 mt-10">
+              <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white drop-shadow group-hover:text-sky-200 transition">
                 Американский пул
               </h2>
-              <p className="text-xs sm:text-sm text-sky-100/80 mt-1.5 max-w-md leading-relaxed">
-                Турнирный стол 2:1 с широкими лузами, сплошные и полосатые шары, «шар в руке» при фоле и решающий удар по чёрной восьмёрке в заказанную лузу.
+              <p className="text-xs sm:text-sm text-sky-100/90 mt-1 max-w-md leading-relaxed drop-shadow">
+                Турнирный стол 2:1 с широкими лузами, сплошные и полосатые 3D-шары, «шар в руке» при фоле и решающий удар по чёрной восьмёрке в заказанную лузу.
               </p>
 
               {poolSummary.rank && (
-                <div className="mt-3 p-2.5 rounded-2xl bg-black/30 border border-white/10">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-extrabold text-sky-200">
-                      {poolSummary.rank.badge} {poolSummary.rank.title}
-                    </span>
-                    <span className="text-[11px] font-bold text-slate-300">
-                      {poolSummary.rank.currentXp} XP
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-1.5 rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      style={{ width: `${poolSummary.rank.progressPct}%` }}
-                      className="h-full bg-gradient-to-r from-sky-400 to-cyan-300"
-                    />
+                <div className="mt-3 p-2.5 rounded-2xl bg-black/55 backdrop-blur-md border border-sky-300/20 flex items-center gap-3">
+                  <Badge3D theme="sapphire" size="sm" shape="circle">
+                    <span className="text-sm">{poolSummary.rank.badge}</span>
+                  </Badge3D>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-extrabold text-sky-200 truncate">
+                        {poolSummary.rank.title}
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-200">
+                        {poolSummary.rank.currentXp} XP
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 rounded-full bg-white/15 overflow-hidden">
+                      <div
+                        style={{ width: `${poolSummary.rank.progressPct}%` }}
+                        className="h-full bg-gradient-to-r from-sky-400 to-cyan-300"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="mt-4 pt-3.5 border-t border-white/10 flex items-center justify-between gap-2">
+            <div className="relative z-10 mt-4 pt-3.5 border-t border-white/15 flex items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-black/35 border border-white/10">
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-black/55 backdrop-blur-sm border border-white/15">
                   <Trophy className="w-3.5 h-3.5 text-amber-400" />
                   <span className="font-bold text-amber-200">
                     {poolSummary.unlocked}/{poolSummary.totalAch}
                   </span>
                 </div>
-                <div className="px-2.5 py-1 rounded-xl bg-black/35 border border-white/10 text-slate-200 font-semibold">
+                <div className="px-2.5 py-1 rounded-xl bg-black/55 backdrop-blur-sm border border-white/15 text-slate-100 font-semibold">
                   Побед: {poolSummary.wins}
                 </div>
                 {poolSummary.trophies > 0 && (
-                  <div className="px-2.5 py-1 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-200 font-bold">
+                  <div className="px-2.5 py-1 rounded-xl bg-amber-400/25 border border-amber-400/50 text-amber-200 font-bold">
                     🏆 {poolSummary.trophies}
                   </div>
                 )}
               </div>
 
-              <span className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-sky-400 text-slate-950 font-black text-xs group-hover:bg-sky-300 transition">
+              <span className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-gradient-to-b from-sky-300 to-sky-500 text-slate-950 font-black text-xs shadow-[0_4px_14px_rgba(56,189,248,0.45)] group-hover:brightness-110 transition">
                 Играть <ChevronRight className="w-4 h-4" />
               </span>
             </div>
@@ -322,69 +331,79 @@ export default function MainHubView({
             whileHover={{ y: -4 }}
             whileTap={{ scale: 0.985 }}
             onClick={() => onSelectMode('russian')}
-            className="group text-left relative overflow-hidden rounded-3xl p-5 sm:p-6 bg-gradient-to-br from-[#13522c]/90 via-[#0d351d]/95 to-[#24100d] border-2 border-amber-400/35 hover:border-amber-300 shadow-[0_16px_40px_rgba(16,185,129,0.2)] flex flex-col justify-between min-h-[250px] transition"
+            className="group text-left relative overflow-hidden rounded-3xl p-5 sm:p-6 bg-[#07150d] border-2 border-amber-400/45 hover:border-amber-300 shadow-[0_20px_50px_rgba(16,185,129,0.25)] flex flex-col justify-between min-h-[290px] transition"
           >
-            {/* Decorative Russian Pyramid Ivory + Burgundy Balls Graphic */}
-            <div className="pointer-events-none absolute -right-4 -top-4 flex items-center opacity-95">
-              <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[#b91c32] to-[#570a15] shadow-lg flex items-center justify-center border-2 border-amber-300/40 translate-x-4 translate-y-4" />
-              <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[#fdfbf3] via-[#ebe3cc] to-[#bfb393] shadow-2xl flex items-center justify-center border-2 border-amber-200/40">
-                <span className="w-8 h-8 rounded-full border border-slate-800/60 text-slate-900 font-serif text-sm font-black flex items-center justify-center">
-                  15
-                </span>
+            {/* Photorealistic 3D Russian Pyramid Balls Hero Art Background */}
+            <img
+              src="/assets/hero-russian-balls-3d.png"
+              alt="Русский бильярд 3D"
+              className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center opacity-55 group-hover:scale-105 group-hover:opacity-65 transition duration-500"
+            />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#06110b] via-[#0a2617]/80 to-[#140a07]/35" />
+
+            <div className="relative z-10 flex items-start justify-between gap-3">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/25 backdrop-blur-md border border-amber-300/40 text-amber-100 text-[11px] font-extrabold uppercase tracking-wider shadow">
+                <span>Раздел 2</span> • <span>Свободная пирамида 3D</span>
               </div>
+              <img
+                src="/assets/icon-trophy-russian-3d.png"
+                alt="Кубок Пирамиды"
+                className="w-12 h-12 rounded-2xl object-cover border border-amber-300/40 shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+              />
             </div>
 
-            <div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-300/30 text-amber-200 text-[11px] font-extrabold uppercase tracking-wider">
-                <span>Раздел 2</span> • <span>Свободная пирамида</span>
-              </div>
-
-              <h2 className="text-xl sm:text-2xl font-black mt-3 tracking-tight text-white group-hover:text-amber-200 transition">
+            <div className="relative z-10 mt-10">
+              <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white drop-shadow group-hover:text-amber-200 transition">
                 Русский бильярд
               </h2>
-              <p className="text-xs sm:text-sm text-emerald-100/80 mt-1.5 max-w-md leading-relaxed">
-                Классическое зелёное сукно, тяжёлые белые шары и строгие узкие лузы. Бейте ЛЮБЫМ шаром на столе — в зачёт идут и «чужие», и «свояки» до 8 шаров!
+              <p className="text-xs sm:text-sm text-emerald-50/90 mt-1 max-w-md leading-relaxed drop-shadow">
+                Красное дерево, зелёное сукно, тяжёлые шары слоновой кости и строгие узкие лузы. Бейте ЛЮБЫМ шаром — в зачёт идут и «чужие», и «свояки» до 8 шаров!
               </p>
 
               {rusSummary.rank && (
-                <div className="mt-3 p-2.5 rounded-2xl bg-black/30 border border-white/10">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-extrabold text-amber-200">
-                      {rusSummary.rank.badge} {rusSummary.rank.title}
-                    </span>
-                    <span className="text-[11px] font-bold text-slate-300">
-                      {rusSummary.rank.currentXp} XP
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-1.5 rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      style={{ width: `${rusSummary.rank.progressPct}%` }}
-                      className="h-full bg-gradient-to-r from-amber-400 to-emerald-400"
-                    />
+                <div className="mt-3 p-2.5 rounded-2xl bg-black/55 backdrop-blur-md border border-amber-300/20 flex items-center gap-3">
+                  <Badge3D theme="emerald" size="sm" shape="circle">
+                    <span className="text-sm">{rusSummary.rank.badge}</span>
+                  </Badge3D>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-extrabold text-amber-200 truncate">
+                        {rusSummary.rank.title}
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-200">
+                        {rusSummary.rank.currentXp} XP
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 rounded-full bg-white/15 overflow-hidden">
+                      <div
+                        style={{ width: `${rusSummary.rank.progressPct}%` }}
+                        className="h-full bg-gradient-to-r from-amber-400 to-emerald-400"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="mt-4 pt-3.5 border-t border-white/10 flex items-center justify-between gap-2">
+            <div className="relative z-10 mt-4 pt-3.5 border-t border-white/15 flex items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-black/35 border border-white/10">
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-black/55 backdrop-blur-sm border border-white/15">
                   <Trophy className="w-3.5 h-3.5 text-amber-400" />
                   <span className="font-bold text-amber-200">
                     {rusSummary.unlocked}/{rusSummary.totalAch}
                   </span>
                 </div>
-                <div className="px-2.5 py-1 rounded-xl bg-black/35 border border-white/10 text-slate-200 font-semibold">
+                <div className="px-2.5 py-1 rounded-xl bg-black/55 backdrop-blur-sm border border-white/15 text-slate-100 font-semibold">
                   Побед: {rusSummary.wins}
                 </div>
                 {rusSummary.trophies > 0 && (
-                  <div className="px-2.5 py-1 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-200 font-bold">
+                  <div className="px-2.5 py-1 rounded-xl bg-amber-400/25 border border-amber-400/50 text-amber-200 font-bold">
                     🏆 {rusSummary.trophies}
                   </div>
                 )}
               </div>
 
-              <span className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 font-black text-xs group-hover:bg-amber-300 transition">
+              <span className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 font-black text-xs shadow-[0_4px_14px_rgba(251,191,36,0.45)] group-hover:brightness-110 transition">
                 Играть <ChevronRight className="w-4 h-4" />
               </span>
             </div>

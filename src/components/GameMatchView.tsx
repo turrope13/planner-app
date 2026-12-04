@@ -61,6 +61,7 @@ import {
 import { computeAIShot } from '@/lib/ai';
 import { soundEngine } from '@/lib/sound';
 import BilliardsCanvas from '@/components/BilliardsCanvas';
+import { Badge3D, MiniBall3D } from '@/components/Graphics3D';
 
 interface GameMatchViewProps {
   mode: GameMode;
@@ -814,15 +815,17 @@ export default function GameMatchView({
             initial={{ opacity: 0, y: -50, scale: 0.92 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -40, scale: 0.95 }}
-            className="absolute top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500/95 via-yellow-400/95 to-amber-500/95 text-slate-950 shadow-[0_10px_30px_rgba(245,158,11,0.5)] border border-yellow-200 max-w-[92%]"
+            className="absolute top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-slate-950/95 via-slate-900/95 to-slate-950/95 text-white shadow-[0_12px_34px_rgba(245,158,11,0.45)] border-2 border-amber-400/70 max-w-[92%]"
           >
-            <span className="text-2xl drop-shadow">{toastQueue[0].icon}</span>
+            <Badge3D theme="gold" size="md" shape="shield">
+              <span className="text-xl">{toastQueue[0].icon}</span>
+            </Badge3D>
             <div className="leading-tight">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-950 flex items-center gap-1">
-                <Sparkles className="w-3 h-3" /> Достижение открыто!
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-1">
+                <Sparkles className="w-3 h-3" /> 3D-Награда открыта!
               </div>
-              <div className="text-sm font-black">{toastQueue[0].title}</div>
-              <div className="text-[11px] font-medium text-slate-900/85 line-clamp-1">
+              <div className="text-sm font-black text-white">{toastQueue[0].title}</div>
+              <div className="text-[11px] font-medium text-slate-300 line-clamp-1">
                 {toastQueue[0].description}
               </div>
             </div>
@@ -979,28 +982,24 @@ export default function GameMatchView({
                     </span>
                   ) : (
                     p0SolidsOrStripes.map((id) => (
-                      <span
+                      <MiniBall3D
                         key={id}
-                        style={{ backgroundColor: POOL_MINI_COLORS[id] }}
-                        className={`w-3 h-3 rounded-full inline-flex items-center justify-center text-[7px] font-bold text-white ${
-                          id >= 9 ? 'ring-1 ring-white' : ''
-                        }`}
-                      >
-                        {id}
-                      </span>
+                        id={id}
+                        mode="pool"
+                        color={POOL_MINI_COLORS[id]}
+                        sizePx={14}
+                      />
                     ))
                   )}
                 </div>
               ) : (
                 <div className="flex items-center gap-0.5 mt-0.5">
                   {Array.from({ length: 8 }).map((_, idx) => (
-                    <span
+                    <MiniBall3D
                       key={idx}
-                      className={`w-2.5 h-2.5 rounded-full border ${
-                        idx < matchState.players[0].score
-                          ? 'bg-[#f5efe0] border-amber-500 shadow-sm'
-                          : 'bg-black/40 border-white/15'
-                      }`}
+                      mode="russian"
+                      pocketed={idx < matchState.players[0].score}
+                      sizePx={12}
                     />
                   ))}
                 </div>
@@ -1066,28 +1065,24 @@ export default function GameMatchView({
                       </span>
                     ) : (
                       p1SolidsOrStripes.map((id) => (
-                        <span
+                        <MiniBall3D
                           key={id}
-                          style={{ backgroundColor: POOL_MINI_COLORS[id] }}
-                          className={`w-3 h-3 rounded-full inline-flex items-center justify-center text-[7px] font-bold text-white ${
-                            id >= 9 ? 'ring-1 ring-white' : ''
-                          }`}
-                        >
-                          {id}
-                        </span>
+                          id={id}
+                          mode="pool"
+                          color={POOL_MINI_COLORS[id]}
+                          sizePx={14}
+                        />
                       ))
                     )}
                   </div>
                 ) : (
                   <div className="flex items-center justify-end gap-0.5 mt-0.5">
                     {Array.from({ length: 8 }).map((_, idx) => (
-                      <span
+                      <MiniBall3D
                         key={idx}
-                        className={`w-2.5 h-2.5 rounded-full border ${
-                          idx < matchState.players[1].score
-                            ? 'bg-[#f5efe0] border-amber-500 shadow-sm'
-                            : 'bg-black/40 border-white/15'
-                        }`}
+                        mode="russian"
+                        pocketed={idx < matchState.players[1].score}
+                        sizePx={12}
                       />
                     ))}
                   </div>
@@ -1531,9 +1526,15 @@ export default function GameMatchView({
               animate={{ scale: 1, y: 0, opacity: 1 }}
               className="bg-slate-900 border border-amber-400/35 rounded-3xl p-6 max-w-md w-full shadow-2xl text-center space-y-4"
             >
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-400/20 border border-amber-400/50 flex items-center justify-center">
-                <Trophy className="w-8 h-8 text-amber-400" />
-              </div>
+              <img
+                src={
+                  mode === 'pool'
+                    ? '/assets/icon-trophy-pool-3d.png'
+                    : '/assets/icon-trophy-russian-3d.png'
+                }
+                alt="3D Кубок"
+                className="w-20 h-20 mx-auto rounded-3xl object-cover border-2 border-amber-300/60 shadow-[0_10px_28px_rgba(245,158,11,0.4)]"
+              />
 
               <div>
                 <div className="text-xs uppercase tracking-widest text-amber-300 font-bold">

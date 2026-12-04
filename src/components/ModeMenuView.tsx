@@ -40,6 +40,7 @@ import {
   loadDailyQuests,
 } from '@/lib/daily';
 import { soundEngine } from '@/lib/sound';
+import { Badge3D, Cue3DPreviewCanvas } from '@/components/Graphics3D';
 import {
   getChallengesForMode,
   loadCompletedChallengeIds,
@@ -186,7 +187,15 @@ export default function ModeMenuView({
         </button>
 
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="text-xl">{isPool ? '🎱' : '🏛️'}</span>
+          <img
+            src={
+              isPool
+                ? '/assets/hero-pool-balls-3d.png'
+                : '/assets/hero-russian-balls-3d.png'
+            }
+            alt={isPool ? 'Пул' : 'Русский бильярд'}
+            className="w-10 h-10 rounded-xl object-cover border border-amber-300/40 shadow-md shrink-0"
+          />
           <div className="truncate">
             <h1 className="text-sm sm:text-base font-black tracking-tight truncate">
               {isPool
@@ -278,15 +287,13 @@ export default function ModeMenuView({
               {/* Card 1: VS AI */}
               <div className="rounded-3xl bg-white/5 backdrop-blur-md border border-white/15 p-5 flex flex-col justify-between gap-4 hover:border-white/30 transition">
                 <div>
-                  <div
-                    className={`w-11 h-11 rounded-2xl flex items-center justify-center mb-3 ${
-                      isPool
-                        ? 'bg-sky-500/20 text-sky-300'
-                        : 'bg-emerald-500/20 text-emerald-300'
-                    }`}
+                  <Badge3D
+                    theme={isPool ? 'sapphire' : 'emerald'}
+                    size="md"
+                    className="mb-3"
                   >
-                    <Bot className="w-6 h-6" />
-                  </div>
+                    <Bot className="w-5 h-5 text-white" />
+                  </Badge3D>
                   <h2 className="text-lg font-black">Против ИИ</h2>
                   <p className="text-xs text-slate-300/80 mt-1 leading-relaxed">
                     {isPool
@@ -342,9 +349,9 @@ export default function ModeMenuView({
               {/* Card 2: Pass & Play (2 Players on 1 Android device) */}
               <div className="rounded-3xl bg-white/5 backdrop-blur-md border border-white/15 p-5 flex flex-col justify-between gap-4 hover:border-white/30 transition">
                 <div>
-                  <div className="w-11 h-11 rounded-2xl bg-purple-500/20 text-purple-300 flex items-center justify-center mb-3">
-                    <Users className="w-6 h-6" />
-                  </div>
+                  <Badge3D theme="amethyst" size="md" className="mb-3">
+                    <Users className="w-5 h-5 text-white" />
+                  </Badge3D>
                   <h2 className="text-lg font-black">2 игрока (Pass & Play)</h2>
                   <p className="text-xs text-slate-300/80 mt-1 leading-relaxed">
                     Играйте вдвоём с другом на одном смартфоне или планшете, передавая устройство по очереди!
@@ -366,9 +373,9 @@ export default function ModeMenuView({
               {/* Card 3: Free Practice */}
               <div className="rounded-3xl bg-white/5 backdrop-blur-md border border-white/15 p-5 flex flex-col justify-between gap-4 hover:border-white/30 transition">
                 <div>
-                  <div className="w-11 h-11 rounded-2xl bg-amber-500/20 text-amber-300 flex items-center justify-center mb-3">
-                    <Target className="w-6 h-6" />
-                  </div>
+                  <Badge3D theme="platinum" size="md" className="mb-3">
+                    <Target className="w-5 h-5 text-white" />
+                  </Badge3D>
                   <h2 className="text-lg font-black">Свободная тренировка</h2>
                   <p className="text-xs text-slate-300/80 mt-1 leading-relaxed">
                     {isPool
@@ -393,9 +400,9 @@ export default function ModeMenuView({
               <div className="rounded-3xl bg-gradient-to-b from-amber-500/15 via-white/5 to-black/30 backdrop-blur-md border border-amber-400/35 p-5 flex flex-col justify-between gap-4 hover:border-amber-300/60 transition">
                 <div>
                   <div className="flex items-center justify-between mb-3">
-                    <div className="w-11 h-11 rounded-2xl bg-amber-400/20 text-amber-300 flex items-center justify-center">
-                      <Timer className="w-6 h-6" />
-                    </div>
+                    <Badge3D theme="gold" size="md">
+                      <Timer className="w-5 h-5 text-white" />
+                    </Badge3D>
                     <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-[10px] font-black text-amber-200 uppercase">
                       {isPool ? '90 сек' : '120 сек'}
                     </span>
@@ -457,8 +464,21 @@ export default function ModeMenuView({
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-lg">{q.icon}</span>
+                        <div className="flex items-center gap-2.5">
+                          <Badge3D
+                            theme={
+                              q.claimed
+                                ? 'emerald'
+                                : isCompleted
+                                ? 'gold'
+                                : isPool
+                                ? 'sapphire'
+                                : 'amber'
+                            }
+                            size="sm"
+                          >
+                            <span className="text-sm">{q.icon}</span>
+                          </Badge3D>
                           <div>
                             <div className="text-xs font-extrabold">{q.title}</div>
                             <div className="text-[11px] text-slate-300/80 leading-snug">
@@ -522,9 +542,15 @@ export default function ModeMenuView({
               {/* Cup Banner */}
               <div className="rounded-3xl bg-gradient-to-r from-amber-500/20 via-yellow-500/10 to-black/40 border border-amber-400/40 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-400/25 border border-amber-300/50 flex items-center justify-center text-2xl shadow-lg">
-                    🏆
-                  </div>
+                  <img
+                    src={
+                      isPool
+                        ? '/assets/icon-trophy-pool-3d.png'
+                        : '/assets/icon-trophy-russian-3d.png'
+                    }
+                    alt="3D Кубок"
+                    className="w-16 h-16 rounded-2xl object-cover border-2 border-amber-300/60 shadow-[0_8px_24px_rgba(245,158,11,0.35)]"
+                  />
                   <div>
                     <h2 className="text-base sm:text-xl font-black text-amber-200">
                       {tournament.cupTitle}
@@ -748,18 +774,38 @@ export default function ModeMenuView({
               animate={{ opacity: 1, y: 0 }}
               className="space-y-6"
             >
+              {/* Luxury 3D Studio Cue Showcase Banner */}
+              <div className="relative overflow-hidden rounded-3xl border border-amber-400/35 bg-slate-950 p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-2xl">
+                <img
+                  src="/assets/cues-showcase-pool-3d.png"
+                  alt="3D Мастерская киёв"
+                  className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-35"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/85 via-black/60 to-transparent" />
+                <div className="relative z-10 max-w-lg">
+                  <div className="text-[11px] font-black uppercase tracking-widest text-amber-300">
+                    Премиальный 3D-Арсенал • {isPool ? 'Пул 8-Ball' : 'Русская Пирамида'}
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-black mt-0.5">
+                    Коллекционные кии и турнирное сукно
+                  </h2>
+                  <p className="text-xs text-slate-200/85 mt-1">
+                    {isPool
+                      ? 'Кленовые и карбоновые 3D-шафты с перламутровой инкрустацией, кожаной обмоткой и многослойной наклейкой Kamui.'
+                      : 'Мастеровые 3D-кии ручной работы с классическими коронными запилами из граба, тюльпанового дерева и чёрного эбена.'}{' '}
+                    Открыто наград раздела:{' '}
+                    <strong className="text-amber-300">{unlockedCount}</strong>
+                  </p>
+                </div>
+              </div>
+
               {/* Cues Section */}
               <div>
-                <h2 className="text-base sm:text-lg font-black">
-                  Коллекция киёв ({isPool ? 'Американский пул' : 'Русская пирамида'})
-                </h2>
-                <p className="text-xs text-slate-300/80 mb-3">
-                  Новые кии этого раздела открываются за ваши достижения в{' '}
-                  {isPool ? 'Пуле' : 'Русском бильярде'} (сейчас открыто ачивок:{' '}
-                  <strong className="text-amber-300">{unlockedCount}</strong>)
-                </p>
+                <h3 className="text-base font-black mb-2.5">
+                  Выберите игровой 3D-кий
+                </h3>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   {cues.map((cue) => {
                     const isUnlocked = unlockedCount >= cue.requiredAchievements;
                     const isSelected = loadout.cueId === cue.id;
@@ -768,17 +814,17 @@ export default function ModeMenuView({
                         key={cue.id}
                         className={`rounded-2xl p-4 border transition flex flex-col justify-between gap-3 ${
                           isSelected
-                            ? 'bg-amber-400/15 border-amber-400 shadow-md'
+                            ? 'bg-amber-400/15 border-amber-400 shadow-[0_10px_28px_rgba(245,158,11,0.18)]'
                             : isUnlocked
-                            ? 'bg-black/35 border-white/15 hover:border-white/30'
-                            : 'bg-black/25 border-white/5 opacity-65'
+                            ? 'bg-black/40 border-white/15 hover:border-white/30'
+                            : 'bg-black/25 border-white/5 opacity-70'
                         }`}
                       >
                         <div>
                           <div className="flex items-center justify-between gap-2">
                             <h3 className="text-sm font-black">{cue.name}</h3>
                             {isSelected ? (
-                              <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
+                              <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black shadow">
                                 Выбран
                               </span>
                             ) : !isUnlocked ? (
@@ -787,31 +833,13 @@ export default function ModeMenuView({
                               </span>
                             ) : null}
                           </div>
-                          <p className="text-xs text-slate-300/80 mt-0.5">
+                          <p className="text-xs text-slate-300/85 mt-0.5">
                             {cue.description}
                           </p>
 
-                          {/* Visual Cue Preview Bar */}
-                          <div className="mt-3 h-4 rounded-full bg-black/50 p-1 flex items-center">
-                            <span
-                              style={{ backgroundColor: cue.tipColor }}
-                              className="w-2 h-1.5 rounded-l-sm shrink-0"
-                            />
-                            <span
-                              style={{ backgroundColor: cue.ferruleColor }}
-                              className="w-2.5 h-1.5 shrink-0"
-                            />
-                            <div
-                              style={{
-                                background: `linear-gradient(90deg, ${cue.shaftStops[0]} 0%, ${cue.shaftStops[1]} 48%, ${cue.shaftStops[2]} 54%, ${cue.shaftStops[3]} 100%)`,
-                              }}
-                              className="flex-1 h-2 rounded-r-full relative"
-                            >
-                              <span
-                                style={{ backgroundColor: cue.ringColor }}
-                                className="absolute left-1/2 top-0 bottom-0 w-1.5"
-                              />
-                            </div>
+                          {/* High-DPI 3D Cylindrical Cue Render on Velvet */}
+                          <div className="mt-3">
+                            <Cue3DPreviewCanvas cue={cue} mode={mode} />
                           </div>
                         </div>
 
@@ -861,12 +889,23 @@ export default function ModeMenuView({
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
+                          {/* Miniature 3D Table Corner Preview (Wood Rail + Pocket + Illuminated Cloth) */}
                           <div
                             style={{
-                              background: `radial-gradient(circle, ${cl.primaryColor}, ${cl.secondaryColor})`,
+                              background: isPool
+                                ? 'linear-gradient(135deg, #334155 0%, #0f172a 100%)'
+                                : 'linear-gradient(135deg, #78350f 0%, #3b1704 100%)',
                             }}
-                            className="w-12 h-12 rounded-2xl border-2 border-white/25 shrink-0 shadow-inner"
-                          />
+                            className="relative w-14 h-14 rounded-2xl p-2 border border-amber-200/30 shrink-0 shadow-[0_6px_14px_rgba(0,0,0,0.6)] overflow-hidden"
+                          >
+                            <div className="absolute -top-1.5 -left-1.5 w-5 h-5 rounded-full bg-black border-2 border-amber-300/60 z-10" />
+                            <div
+                              style={{
+                                background: `radial-gradient(circle at 60% 60%, ${cl.primaryColor}, ${cl.secondaryColor})`,
+                              }}
+                              className="w-full h-full rounded-lg shadow-[inset_2px_2px_6px_rgba(0,0,0,0.65)] border border-white/15"
+                            />
+                          </div>
                           <div className="min-w-0">
                             <h3 className="text-sm font-black truncate">
                               {cl.name}
@@ -937,15 +976,22 @@ export default function ModeMenuView({
                           : 'bg-black/35 border-white/10 opacity-85'
                       }`}
                     >
-                      <div
-                        className={`w-12 h-12 shrink-0 rounded-2xl flex items-center justify-center text-2xl ${
+                      <Badge3D
+                        theme={
                           ach.unlocked
-                            ? 'bg-amber-400/25 border border-amber-300/50'
-                            : 'bg-white/5 grayscale opacity-60'
-                        }`}
+                            ? 'gold'
+                            : pct > 0
+                            ? isPool
+                              ? 'sapphire'
+                              : 'emerald'
+                            : 'locked'
+                        }
+                        size="lg"
+                        shape="shield"
+                        className={!ach.unlocked && pct === 0 ? 'opacity-65 grayscale' : ''}
                       >
-                        {ach.icon}
-                      </div>
+                        <span className="text-2xl">{ach.icon}</span>
+                      </Badge3D>
 
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
