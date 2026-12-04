@@ -464,54 +464,71 @@ export function stepPhysicsFrame(
   tracker: ActiveShotTracker,
   timeScale = 1
 ): boolean {
-  const SUBSTEPS = 10;
+  const SUBSTEPS = 8;
   const clampedScale = Math.max(0.15, Math.min(1, timeScale));
   const dt = clampedScale / SUBSTEPS;
   const subFriction = Math.pow(table.friction, dt);
-  const stopThreshold = 0.045;
+  const spinDecayAfter = Math.pow(0.92, dt * 10);
+  const spinDecayBefore = Math.pow(0.996, dt * 10);
+  const lowSpeedDragStep = 0.0048 * dt * 10;
+  const stopThreshold = 0.055;
+  const stopThresholdSq = stopThreshold * stopThreshold;
+  const ballLen = balls.length;
 
   for (let step = 0; step < SUBSTEPS; step++) {
     // 1. Move balls & apply spin progressive curve after contact
-    for (const b of balls) {
+    for (let i = 0; i < ballLen; i++) {
+      const b = balls[i];
       if (b.pocketed) continue;
 
-      if (b.id === tracker.strikerBallId && tracker.hasStruckFirstBall) {
-        if (Math.abs(tracker.pendingSpinFollow) > 0.02) {
-          const impulse = tracker.pendingSpinFollow * 0.045 * dt * 10;
-          b.vx += tracker.shotDirX * impulse;
-          b.vy += tracker.shotDirY * impulse;
-          tracker.pendingSpinFollow *= Math.pow(0.92, dt * 10);
+      if (b.id === tracker.strikerBallId) {
+        if (tracker.hasStruckFirstBall) {
+          if (Math.abs(tracker.pendingSpinFollow) > 0.02) {
+            const impulse = tracker.pendingSpinFollow * 0.046 * dt * 10;
+            b.vx += tracker.shotDirX * impulse;
+            b.vy += tracker.shotDirY * impulse;
+            tracker.pendingSpinFollow *= spinDecayAfter;
+          }
+        } else {
+          tracker.pendingSpinFollow *= spinDecayBefore;
+          tracker.pendingSpinSide *= spinDecayBefore;
         }
-      } else if (b.id === tracker.strikerBallId && !tracker.hasStruckFirstBall) {
-        // Spin slightly decays with distance traveled over cloth
-        tracker.pendingSpinFollow *= Math.pow(0.996, dt * 10);
-        tracker.pendingSpinSide *= Math.pow(0.996, dt * 10);
       }
+
+      if (b.vx === 0 && b.vy === 0) continue;
 
       b.x += b.vx * dt;
       b.y += b.vy * dt;
 
       // Update visual roll phase
-      b.rollX += (b.vx * dt) / b.radius;
-      b.rollY += (b.vy * dt) / b.radius;
+      const invR = 1 / b.radius;
+      b.rollX += b.vx * dt * invR;
+      b.rollY += b.vy * dt * invR;
 
-      // Cloth friction + subtle rolling drag at low speeds
+      // Cloth friction + crisp rolling drag at low speeds
       b.vx *= subFriction;
       b.vy *= subFriction;
-      const speed = Math.hypot(b.vx, b.vy);
-      if (speed > 0 && speed < 1.2) {
-        const extraDrag = Math.max(0, (speed - 0.004 * dt * 10) / speed);
+      const speedSq = b.vx * b.vx + b.vy * b.vy;
+      if (speedSq > 0 && speedSq < 1.69) {
+        const speed = Math.sqrt(speedSq);
+        const extraDrag = Math.max(0, (speed - lowSpeedDragStep) / speed);
         b.vx *= extraDrag;
         b.vy *= extraDrag;
       }
     }
 
-    // 2. Check pocket drops BEFORE cushion bounce so balls cleanly enter pockets
-    for (const b of balls) {
+    // 2. Check pocket drops & slate throat bevel pull BEFORE cushion bounce
+    for (let i = 0; i < ballLen; i++) {
+      const b = balls[i];
       if (b.pocketed) continue;
-      for (const pocket of table.pockets) {
-        const dist = Math.hypot(b.x - pocket.x, b.y - pocket.y);
-        if (dist < pocket.dropRadius) {
+      for (let pIdx = 0; pIdx < table.pockets.length; pIdx++) {
+        const pocket = table.pockets[pIdx];
+        const dx = pocket.x - b.x;
+        const dy = pocket.y - b.y;
+        const distSq = dx * dx + dy * dy;
+        const bevelR = pocket.dropRadius * 1.28;
+
+        if (distSq < pocket.dropRadius * pocket.dropRadius) {
           const prevX = b.x;
           const prevY = b.y;
           b.pocketed = true;
@@ -610,6 +627,12 @@ export function stepPhysicsFrame(
             shotTravelDistance: Math.max(travelDist, cueTravelToPocket),
           });
           break;
+        } else if (distSq < bevelR * bevelR && distSq > 1e-4) {
+          // Subtle pocket slate lip gravity pull so balls hanging on pocket brink roll naturally in
+          const dist = Math.sqrt(distSq);
+          const pull = (1 - dist / bevelR) * 0.055 * dt * 10;
+          b.vx += (dx / dist) * pull;
+          b.vy += (dy / dist) * pull;
         }
       }
     }
@@ -725,16 +748,17 @@ export function stepPhysicsFrame(
       let hitRailThisSubstep = false;
 
       // 4a. Straight cushion segments
-      for (const seg of table.cushions) {
+      for (let sIdx = 0; sIdx < table.cushions.length; sIdx++) {
+        const seg = table.cushions[sIdx];
         const cp = closestPointOnSegment(b.x, b.y, seg.ax, seg.ay, seg.bx, seg.by);
         const dx = b.x - cp.x;
         const dy = b.y - cp.y;
-        const dist = Math.hypot(dx, dy);
+        const distSq = dx * dx + dy * dy;
 
-        if (dist < b.radius && dist > 1e-6) {
+        if (distSq < b.radius * b.radius && distSq > 1e-10) {
+          const dist = Math.sqrt(distSq);
           const nx = dx / dist;
           const ny = dy / dist;
-          // Only collide if approaching or penetrating from playfield side
           const dotNormal = b.vx * nx + b.vy * ny;
           b.x = cp.x + nx * (b.radius + 0.05);
           b.y = cp.y + ny * (b.radius + 0.05);
@@ -744,7 +768,6 @@ export function stepPhysicsFrame(
             b.vx -= (1 + e) * dotNormal * nx;
             b.vy -= (1 + e) * dotNormal * ny;
 
-            // Side english ("винт") alters cushion rebound tangent!
             if (b.id === tracker.strikerBallId && Math.abs(tracker.pendingSpinSide) > 0.05) {
               const tx = -ny;
               const ty = nx;
@@ -760,13 +783,15 @@ export function stepPhysicsFrame(
       }
 
       // 4b. Pocket Jaw knuckles (essential for strict Russian Pyramid pockets!)
-      for (const jaw of table.jaws) {
+      for (let jIdx = 0; jIdx < table.jaws.length; jIdx++) {
+        const jaw = table.jaws[jIdx];
         const dx = b.x - jaw.x;
         const dy = b.y - jaw.y;
         const minDist = b.radius + jaw.radius;
-        const dist = Math.hypot(dx, dy);
+        const distSq = dx * dx + dy * dy;
 
-        if (dist < minDist && dist > 1e-6) {
+        if (distSq < minDist * minDist && distSq > 1e-10) {
+          const dist = Math.sqrt(distSq);
           const nx = dx / dist;
           const ny = dy / dist;
           b.x = jaw.x + nx * (minDist + 0.05);
@@ -774,7 +799,6 @@ export function stepPhysicsFrame(
 
           const dotNormal = b.vx * nx + b.vy * ny;
           if (dotNormal < 0) {
-            // Jaws absorb a bit more energy ("закусывают шар")
             const jawRestitution = table.mode === 'russian' ? 0.66 : 0.75;
             b.vx -= (1 + jawRestitution) * dotNormal * nx;
             b.vy -= (1 + jawRestitution) * dotNormal * ny;
@@ -813,10 +837,11 @@ export function stepPhysicsFrame(
 
   // Check if any ball is still moving
   let anyMoving = false;
-  for (const b of balls) {
+  for (let i = 0; i < ballLen; i++) {
+    const b = balls[i];
     if (b.pocketed) continue;
-    const speed = Math.hypot(b.vx, b.vy);
-    if (speed < stopThreshold) {
+    const speedSq = b.vx * b.vx + b.vy * b.vy;
+    if (speedSq < stopThresholdSq) {
       b.vx = 0;
       b.vy = 0;
     } else {

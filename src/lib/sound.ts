@@ -15,6 +15,8 @@ class SoundEngine {
     forceLandscapeRotate: false,
   };
   private lastBallClackMs = 0;
+  private lastCushionMs = 0;
+  private lastVibrateMs = 0;
   private lastTickMs = 0;
 
   public updateSettings(settings: GlobalSettings) {
@@ -40,6 +42,9 @@ class SoundEngine {
 
   public vibrate(pattern: number | number[]) {
     if (!this.settings.vibrationEnabled) return;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (typeof pattern === 'number' && nowMs - this.lastVibrateMs < 95) return;
+    this.lastVibrateMs = nowMs;
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         navigator.vibrate(pattern);
@@ -103,8 +108,9 @@ class SoundEngine {
 
   /** Ball-to-ball phenolic resin clack */
   public playBallHit(relativeSpeed: number, maxSpeed: number, mode: GameMode) {
+    if (relativeSpeed < 0.25) return;
     const perfNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (perfNow - this.lastBallClackMs < 14) return;
+    if (perfNow - this.lastBallClackMs < 22) return;
     this.lastBallClackMs = perfNow;
 
     const intensity = Math.max(0.04, Math.min(1, relativeSpeed / (maxSpeed * 0.75)));
@@ -150,6 +156,11 @@ class SoundEngine {
 
   /** Cushion rubber rail bounce */
   public playCushionHit(speed: number, maxSpeed: number) {
+    if (speed < 0.35) return;
+    const perfNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (perfNow - this.lastCushionMs < 30) return;
+    this.lastCushionMs = perfNow;
+
     const intensity = Math.max(0.05, Math.min(1, speed / (maxSpeed * 0.7)));
     const ctx = this.ensureContext();
     if (!ctx) return;

@@ -102,33 +102,78 @@ export function Badge3D({
   const t = BADGE_THEMES[theme];
   const dim =
     size === 'sm'
-      ? 'w-9 h-9 text-base'
+      ? 'w-9 h-9 text-sm'
       : size === 'lg'
-      ? 'w-14 h-14 text-2xl'
-      : 'w-11 h-11 text-xl';
+      ? 'w-12 h-12 text-xl'
+      : 'w-11 h-11 text-lg';
   const radius =
     shape === 'circle'
       ? 'rounded-full'
       : shape === 'shield'
-      ? 'rounded-t-2xl rounded-b-[22px]'
+      ? 'rounded-t-2xl rounded-b-[20px]'
       : 'rounded-2xl';
 
   return (
     <div
-      className={`relative shrink-0 p-[2px] bg-gradient-to-b ${t.rimOuter} ${dim} ${radius} ${t.domeEdge} select-none ${className}`}
+      className={`relative inline-flex items-center justify-center shrink-0 p-[2px] bg-gradient-to-b ${t.rimOuter} ${dim} ${radius} ${t.domeEdge} select-none leading-none ${className}`}
     >
       <div
         style={{ background: t.domeCenter }}
-        className={`relative w-full h-full ${radius} border ${t.rimInner} flex items-center justify-center overflow-hidden`}
+        className={`relative w-full h-full ${radius} border ${t.rimInner} flex items-center justify-center overflow-hidden leading-none`}
       >
         {/* Top curved 3D glass dome specular glint */}
         <div
-          className="pointer-events-none absolute -top-1/3 inset-x-1 h-2/3 rounded-full bg-gradient-to-b from-white/50 via-white/10 to-transparent blur-[0.4px]"
+          className="pointer-events-none absolute -top-1/3 inset-x-1 h-2/3 rounded-full bg-gradient-to-b from-white/50 via-white/10 to-transparent"
         />
-        {/* Inner content with subtle 3D drop shadow */}
-        <div className="relative z-10 drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)] flex items-center justify-center">
+        {/* Inner content with subtle 3D drop shadow & optical centering */}
+        <div className="relative z-10 drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)] flex items-center justify-center leading-none">
           {children}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Proportional 2:1 Miniature 3D Billiard Table Swatch (4 beveled wood rails, 6 pockets, head-string & illuminated baize)
+ */
+export function ClothTableSwatch3D({
+  primaryColor,
+  secondaryColor,
+  mode,
+}: {
+  primaryColor: string;
+  secondaryColor: string;
+  mode: GameMode;
+}) {
+  return (
+    <div
+      style={{
+        background:
+          mode === 'pool'
+            ? 'linear-gradient(145deg, #475569 0%, #1e293b 50%, #0f172a 100%)'
+            : 'linear-gradient(145deg, #7c2d12 0%, #451a03 55%, #270e02 100%)',
+      }}
+      className="relative w-[76px] h-[42px] rounded-xl p-[4.5px] border border-amber-200/30 shrink-0 shadow-[0_6px_14px_rgba(0,0,0,0.65)] flex items-center justify-center"
+    >
+      {/* 6 Proportional Miniature Pockets */}
+      <span className="absolute top-[2px] left-[2px] w-2 h-2 rounded-full bg-slate-950 ring-1 ring-amber-300/45 z-10" />
+      <span className="absolute top-[1.5px] left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-slate-950 ring-1 ring-amber-300/40 z-10" />
+      <span className="absolute top-[2px] right-[2px] w-2 h-2 rounded-full bg-slate-950 ring-1 ring-amber-300/45 z-10" />
+      <span className="absolute bottom-[2px] left-[2px] w-2 h-2 rounded-full bg-slate-950 ring-1 ring-amber-300/45 z-10" />
+      <span className="absolute bottom-[1.5px] left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-slate-950 ring-1 ring-amber-300/40 z-10" />
+      <span className="absolute bottom-[2px] right-[2px] w-2 h-2 rounded-full bg-slate-950 ring-1 ring-amber-300/45 z-10" />
+
+      {/* Baize Playfield */}
+      <div
+        style={{
+          background: `radial-gradient(circle at 50% 50%, ${primaryColor} 0%, ${secondaryColor} 100%)`,
+        }}
+        className="relative w-full h-full rounded-[6px] shadow-[inset_0_2px_5px_rgba(0,0,0,0.65)] border border-white/15 overflow-hidden"
+      >
+        {/* Head string line & foot spot */}
+        <span className="absolute inset-y-0 left-[26%] w-[1px] bg-white/25" />
+        <span className="absolute top-1/2 left-[74%] -translate-y-1/2 w-1 h-1 rounded-full bg-white/45" />
       </div>
     </div>
   );

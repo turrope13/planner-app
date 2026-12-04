@@ -134,11 +134,12 @@ export default function GameMatchView({
   const particlesRef = useRef<ChalkParticle[]>([]);
   const shockwavesRef = useRef<ImpactShockwave[]>([]);
   const cameraShakeRef = useRef<number>(0);
-  const [clutchFocus, setClutchFocus] = useState<{
+  const clutchFocusRef = useRef<{
     active: boolean;
     x: number;
     y: number;
   } | null>(null);
+  const [isClutchSlowMo, setIsClutchSlowMo] = useState<boolean>(false);
 
   // Instant Replay recording & playback state
   const currentShotFramesRef = useRef<ReplayBallSnapshot[][]>([]);
@@ -332,7 +333,8 @@ export default function GameMatchView({
     particlesRef.current = [];
     shockwavesRef.current = [];
     cameraShakeRef.current = 0;
-    setClutchFocus(null);
+    clutchFocusRef.current = null;
+    setIsClutchSlowMo(false);
     setPracticeUndo(null);
     setLastPotReplay(null);
     setIsReplaying(false);
@@ -422,7 +424,8 @@ export default function GameMatchView({
         );
         tracker.cameraImpulse = 0;
       }
-      setClutchFocus(null);
+      clutchFocusRef.current = null;
+      setIsClutchSlowMo(false);
       currentShotFramesRef.current = [
         ballsRef.current.map((b) => ({
           id: b.id,
@@ -450,155 +453,180 @@ export default function GameMatchView({
     [table, subMode]
   );
 
-  // Main Physics Step Loop when phase === 'shooting' (with Dramatic Clutch Bullet-Time Slow-Mo!)
+  // Main Deterministic 60Hz Fixed-Timestep Physics Loop when phase === 'shooting'
   useEffect(() => {
     if (matchState.phase !== 'shooting') return;
     let rafId = 0;
     let slowMoFramesUsed = 0;
+    const FIXED_DT = 1000 / 60;
+    let lastTime = performance.now();
+    let accumulator = FIXED_DT; // Step immediately on first frame after shot release
 
-    const tick = () => {
+    const finishShot = (tracker: ActiveShotTracker) => {
+      clutchFocusRef.current = null;
+      setIsClutchSlowMo(false);
+      const summary = buildShotSummary(tracker);
+      activeShotRef.current = null;
+
+      if (
+        summary.pocketedEvents.length > 0 &&
+        currentShotFramesRef.current.length > 5
+      ) {
+        setLastPotReplay([...currentShotFramesRef.current]);
+      }
+
+      const { nextState, newlyUnlockedAchievements } = resolveCompletedShot(
+        matchStateRef.current,
+        ballsRef.current,
+        table,
+        summary
+      );
+
+      setSpin({ x: 0, y: 0 });
+      if (
+        subMode === 'blitz' &&
+        nextState.blitzTimeBonusDelta &&
+        nextState.blitzTimeBonusDelta !== 0
+      ) {
+        const d = nextState.blitzTimeBonusDelta;
+        setBlitzTimeLeft((prev) => Math.max(0, prev + d));
+        setBlitzDeltaBadge({ delta: d, key: Date.now() });
+      }
+      setMatchState(nextState);
+      setRenderTrigger((n) => n + 1);
+
+      if (newlyUnlockedAchievements.length > 0) {
+        enqueueToasts(newlyUnlockedAchievements);
+      }
+
+      if (nextState.phase === 'match_over') {
+        const won = nextState.winner === 0 || subMode === 'pass_and_play';
+        soundEngine.playMatchEnd(won);
+      } else if (
+        (nextState.phase === 'aiming' || nextState.phase === 'ball_in_hand') &&
+        !nextState.players[nextState.currentPlayer].isAI
+      ) {
+        autoOrientAimToBestBall(nextState, ballsRef.current);
+      }
+    };
+
+    const tick = (now: number) => {
       const tracker = activeShotRef.current;
       if (!tracker) return;
 
-      // Detect Cinematic Match-Point Clutch Moment!
-      let activeClutch: { active: boolean; x: number; y: number } | null = null;
-      if (settings.highQualityGraphics && slowMoFramesUsed < 56) {
-        const st = matchStateRef.current;
-        const curP = st.players[st.currentPlayer];
-        const poolOnEight =
-          st.mode === 'pool' &&
-          !st.isOpenTable &&
-          hasClearedPoolGroup(ballsRef.current, curP.group);
-        const rusOnMatchBall = st.mode === 'russian' && curP.score === 7;
-        const challengeFinalPot =
-          st.subMode === 'challenge' &&
-          (st.challengePotsCount ?? 0) + 1 >= (challengeLevel?.targetPots ?? 1);
+      const deltaMs = Math.min(64, Math.max(0, now - lastTime));
+      lastTime = now;
+      accumulator += deltaMs;
 
-        if (poolOnEight || rusOnMatchBall || challengeFinalPot) {
-          for (const b of ballsRef.current) {
-            if (b.pocketed) continue;
-            if (poolOnEight && b.id !== 8) continue;
-            if (challengeFinalPot && b.id === st.cueBallId && st.mode === 'pool') continue;
-            const spd = Math.hypot(b.vx, b.vy);
-            if (spd < 0.55) continue;
-            const ux = b.vx / spd;
-            const uy = b.vy / spd;
-            for (const pk of table.pockets) {
-              const dx = pk.x - b.x;
-              const dy = pk.y - b.y;
-              const dist = Math.hypot(dx, dy);
-              if (dist > pk.dropRadius && dist < 84) {
-                const align = (dx * ux + dy * uy) / dist;
-                if (align > 0.86) {
-                  activeClutch = { active: true, x: pk.x, y: pk.y };
-                  break;
+      let stillMoving = true;
+      let stepsThisFrame = 0;
+
+      while (accumulator >= FIXED_DT && stepsThisFrame < 4) {
+        accumulator -= FIXED_DT;
+        stepsThisFrame += 1;
+
+        // Detect Cinematic Match-Point Clutch Moment
+        let activeClutch: { active: boolean; x: number; y: number } | null = null;
+        if (settings.highQualityGraphics && slowMoFramesUsed < 56) {
+          const st = matchStateRef.current;
+          const curP = st.players[st.currentPlayer];
+          const poolOnEight =
+            st.mode === 'pool' &&
+            !st.isOpenTable &&
+            hasClearedPoolGroup(ballsRef.current, curP.group);
+          const rusOnMatchBall = st.mode === 'russian' && curP.score === 7;
+          const challengeFinalPot =
+            st.subMode === 'challenge' &&
+            (st.challengePotsCount ?? 0) + 1 >= (challengeLevel?.targetPots ?? 1);
+
+          if (poolOnEight || rusOnMatchBall || challengeFinalPot) {
+            for (const b of ballsRef.current) {
+              if (b.pocketed) continue;
+              if (poolOnEight && b.id !== 8) continue;
+              if (challengeFinalPot && b.id === st.cueBallId && st.mode === 'pool') continue;
+              const spdSq = b.vx * b.vx + b.vy * b.vy;
+              if (spdSq < 0.3025) continue;
+              const spd = Math.sqrt(spdSq);
+              const ux = b.vx / spd;
+              const uy = b.vy / spd;
+              for (const pk of table.pockets) {
+                const dx = pk.x - b.x;
+                const dy = pk.y - b.y;
+                const distSq = dx * dx + dy * dy;
+                if (distSq > pk.dropRadius * pk.dropRadius && distSq < 7056) {
+                  const dist = Math.sqrt(distSq);
+                  const align = (dx * ux + dy * uy) / dist;
+                  if (align > 0.86) {
+                    activeClutch = { active: true, x: pk.x, y: pk.y };
+                    break;
+                  }
                 }
               }
+              if (activeClutch) break;
             }
-            if (activeClutch) break;
           }
         }
-      }
 
-      if (activeClutch) {
-        slowMoFramesUsed += 1;
-        setClutchFocus(activeClutch);
-      } else {
-        setClutchFocus((prev) => (prev ? null : prev));
-      }
+        if (activeClutch) {
+          slowMoFramesUsed += 1;
+          clutchFocusRef.current = activeClutch;
+          setIsClutchSlowMo((prev) => (prev ? prev : true));
+        } else if (clutchFocusRef.current) {
+          clutchFocusRef.current = null;
+          setIsClutchSlowMo((prev) => (prev ? false : prev));
+        }
 
-      const timeScale = activeClutch ? 0.28 : 1.0;
-      const stillMoving = stepPhysicsFrame(
-        ballsRef.current,
-        table,
-        tracker,
-        timeScale
-      );
-      if (currentShotFramesRef.current.length < 520) {
-        currentShotFramesRef.current.push(
-          ballsRef.current.map((b) => ({
-            id: b.id,
-            x: b.x,
-            y: b.y,
-            pocketed: b.pocketed,
-            rollX: b.rollX,
-            rollY: b.rollY,
-          }))
+        const timeScale = activeClutch ? 0.28 : 1.0;
+        stillMoving = stepPhysicsFrame(
+          ballsRef.current,
+          table,
+          tracker,
+          timeScale
         );
-      }
-      if (tracker.dropAnims.length > 0) {
-        dropAnimsRef.current.push(...tracker.dropAnims);
-        tracker.dropAnims = [];
-      }
-      if (tracker.callouts.length > 0) {
-        calloutsRef.current.push(...tracker.callouts);
-        tracker.callouts = [];
-      }
-      if (tracker.particles.length > 0) {
-        particlesRef.current.push(...tracker.particles);
-        tracker.particles = [];
-      }
-      if (tracker.shockwaves.length > 0) {
-        shockwavesRef.current.push(...tracker.shockwaves);
-        tracker.shockwaves = [];
-      }
-      if (tracker.cameraImpulse > 0) {
-        cameraShakeRef.current = Math.max(
-          cameraShakeRef.current,
-          tracker.cameraImpulse
-        );
-        tracker.cameraImpulse = 0;
+
+        if (currentShotFramesRef.current.length < 520) {
+          currentShotFramesRef.current.push(
+            ballsRef.current.map((b) => ({
+              id: b.id,
+              x: b.x,
+              y: b.y,
+              pocketed: b.pocketed,
+              rollX: b.rollX,
+              rollY: b.rollY,
+            }))
+          );
+        }
+        if (tracker.dropAnims.length > 0) {
+          dropAnimsRef.current.push(...tracker.dropAnims);
+          tracker.dropAnims = [];
+        }
+        if (tracker.callouts.length > 0) {
+          calloutsRef.current.push(...tracker.callouts);
+          tracker.callouts = [];
+        }
+        if (tracker.particles.length > 0) {
+          particlesRef.current.push(...tracker.particles);
+          tracker.particles = [];
+        }
+        if (tracker.shockwaves.length > 0) {
+          shockwavesRef.current.push(...tracker.shockwaves);
+          tracker.shockwaves = [];
+        }
+        if (tracker.cameraImpulse > 0) {
+          cameraShakeRef.current = Math.max(
+            cameraShakeRef.current,
+            tracker.cameraImpulse
+          );
+          tracker.cameraImpulse = 0;
+        }
+
+        if (!stillMoving) break;
       }
 
       if (stillMoving) {
         rafId = requestAnimationFrame(tick);
       } else {
-        setClutchFocus(null);
-        // Shot finished! Resolve rules, turns, stats & achievements!
-        const summary = buildShotSummary(tracker);
-        activeShotRef.current = null;
-
-        if (
-          summary.pocketedEvents.length > 0 &&
-          currentShotFramesRef.current.length > 5
-        ) {
-          setLastPotReplay([...currentShotFramesRef.current]);
-        }
-
-        const { nextState, newlyUnlockedAchievements } = resolveCompletedShot(
-          matchStateRef.current,
-          ballsRef.current,
-          table,
-          summary
-        );
-
-        // Reset spin after human shot for convenience
-        setSpin({ x: 0, y: 0 });
-        if (
-          subMode === 'blitz' &&
-          nextState.blitzTimeBonusDelta &&
-          nextState.blitzTimeBonusDelta !== 0
-        ) {
-          const d = nextState.blitzTimeBonusDelta;
-          setBlitzTimeLeft((prev) => Math.max(0, prev + d));
-          setBlitzDeltaBadge({ delta: d, key: Date.now() });
-        }
-        setMatchState(nextState);
-        setRenderTrigger((n) => n + 1);
-
-        if (newlyUnlockedAchievements.length > 0) {
-          enqueueToasts(newlyUnlockedAchievements);
-        }
-
-        if (nextState.phase === 'match_over') {
-          const won = nextState.winner === 0 || subMode === 'pass_and_play';
-          soundEngine.playMatchEnd(won);
-        } else if (
-          (nextState.phase === 'aiming' || nextState.phase === 'ball_in_hand') &&
-          !nextState.players[nextState.currentPlayer].isAI
-        ) {
-          autoOrientAimToBestBall(nextState, ballsRef.current);
-        }
+        finishShot(tracker);
       }
     };
 
@@ -896,7 +924,7 @@ export default function GameMatchView({
 
   return (
     <div className="relative flex flex-col w-full h-full select-none overflow-hidden bg-black text-white">
-      {/* CINEMATIC 3D BILLIARD CLUB ENVIRONMENT BACKDROP + THEATER VIGNETTE */}
+      {/* CINEMATIC 3D BILLIARD CLUB ENVIRONMENT BACKDROP + THEATER VIGNETTE (Zero GPU Blur Filter!) */}
       <img
         src={
           mode === 'pool'
@@ -904,21 +932,21 @@ export default function GameMatchView({
             : '/assets/env-russian-club-cinematic.jpg'
         }
         alt=""
-        className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-50 scale-105 blur-[2px]"
+        className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-45"
       />
       <div
         style={{
           background:
             mode === 'pool'
-              ? 'radial-gradient(circle at 50% 52%, rgba(8,24,48,0.35) 0%, rgba(3,7,18,0.88) 78%, rgba(0,0,0,0.96) 100%)'
-              : 'radial-gradient(circle at 50% 52%, rgba(12,34,20,0.35) 0%, rgba(6,13,9,0.88) 78%, rgba(0,0,0,0.96) 100%)',
+              ? 'radial-gradient(circle at 50% 52%, rgba(8,24,48,0.42) 0%, rgba(3,7,18,0.90) 78%, rgba(0,0,0,0.97) 100%)'
+              : 'radial-gradient(circle at 50% 52%, rgba(12,34,20,0.42) 0%, rgba(6,13,9,0.90) 78%, rgba(0,0,0,0.97) 100%)',
         }}
         className="pointer-events-none absolute inset-0"
       />
 
       {/* ANAMORPHIC 2.35:1 CINEMA LETTERBOX BARS (Clutch Bullet-Time Slow-Mo & Instant Replay!) */}
       <AnimatePresence>
-        {(clutchFocus?.active || isReplaying) && (
+        {(isClutchSlowMo || isReplaying) && (
           <>
             <motion.div
               initial={{ height: 0, opacity: 0 }}
@@ -934,7 +962,7 @@ export default function GameMatchView({
               transition={{ duration: 0.25 }}
               className="pointer-events-none absolute bottom-0 inset-x-0 z-30 bg-black/95 border-t border-amber-400/25 flex items-center justify-center"
             >
-              {clutchFocus?.active && (
+              {isClutchSlowMo && (
                 <span className="text-[9px] font-black uppercase tracking-[0.25em] text-amber-300 animate-pulse">
                   ● РЕШАЮЩИЙ УДАР • SLOW-MO ●
                 </span>
@@ -969,13 +997,13 @@ export default function GameMatchView({
         )}
       </AnimatePresence>
 
-      {/* TOP SCORE & PLAYERS HUD */}
-      <header className="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 bg-black/45 backdrop-blur-md border-b border-white/10 z-20">
-        {/* Left: Pause & Sound */}
+      {/* TOP SCORE & PLAYERS HUD — Symmetrical 3-Column Layout */}
+      <header className="shrink-0 grid grid-cols-[auto_1fr_auto] items-center gap-2 px-3 h-14 bg-slate-950/90 border-b border-white/12 z-20">
+        {/* Left: Uniform 36×36px Square Icon Bar */}
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setShowPauseModal(true)}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition"
+            className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 border border-white/10 hover:bg-white/20 active:scale-95 transition"
             title="Пауза / Меню"
           >
             <Pause className="w-4 h-4 text-white" />
@@ -987,7 +1015,7 @@ export default function GameMatchView({
                 soundEnabled: !settings.soundEnabled,
               })
             }
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition"
+            className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 border border-white/10 hover:bg-white/20 active:scale-95 transition"
             title="Звук"
           >
             {settings.soundEnabled ? (
@@ -1003,10 +1031,10 @@ export default function GameMatchView({
                 forceLandscapeRotate: !settings.forceLandscapeRotate,
               })
             }
-            className={`p-2 rounded-xl transition active:scale-95 ${
+            className={`w-9 h-9 flex items-center justify-center rounded-xl border transition active:scale-95 ${
               settings.forceLandscapeRotate
-                ? 'bg-amber-500/30 text-amber-300 border border-amber-400/40'
-                : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                ? 'bg-amber-500/25 text-amber-300 border-amber-400/50'
+                : 'bg-white/10 text-slate-300 border-white/10 hover:bg-white/20'
             }`}
             title="Повернуть экран на 90° (альбомный вид)"
           >
@@ -1019,10 +1047,10 @@ export default function GameMatchView({
                 showAimMagnifier: !settings.showAimMagnifier,
               })
             }
-            className={`p-2 rounded-xl transition active:scale-95 ${
+            className={`w-9 h-9 flex items-center justify-center rounded-xl border transition active:scale-95 ${
               settings.showAimMagnifier
-                ? 'bg-sky-500/30 text-sky-300 border border-sky-400/40'
-                : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                ? 'bg-sky-500/25 text-sky-300 border-sky-400/50'
+                : 'bg-white/10 text-slate-300 border-white/10 hover:bg-white/20'
             }`}
             title="Прицельная лупа 2.8x (Зум точки соударения)"
           >
@@ -1030,18 +1058,17 @@ export default function GameMatchView({
           </button>
         </div>
 
-        {/* Center: Players Matchup or Blitz Time-Attack HUD */}
+        {/* Center: Symmetrical Players Scoreboard or Blitz Time-Attack HUD */}
         {subMode === 'blitz' ? (
-          <div className="flex items-center gap-2 sm:gap-3 flex-1 justify-center min-w-0">
-            {/* Live Blitz Countdown */}
+          <div className="flex items-center gap-2 sm:gap-3 justify-center min-w-0">
             <div
-              className={`relative flex items-center gap-1.5 px-3 py-1 rounded-xl border font-black text-sm tabular-nums transition ${
+              className={`relative h-9 flex items-center gap-1.5 px-3 rounded-xl border font-black text-sm tabular-nums transition ${
                 blitzTimeLeft <= 15
                   ? 'bg-red-500/25 border-red-400 text-red-200 animate-pulse'
                   : 'bg-white/10 border-white/15 text-white'
               }`}
             >
-              <Timer className="w-4 h-4 text-amber-300" />
+              <Timer className="w-4 h-4 text-amber-300 shrink-0" />
               <span>
                 {Math.floor(blitzTimeLeft / 60)}:
                 {String(blitzTimeLeft % 60).padStart(2, '0')}
@@ -1065,8 +1092,7 @@ export default function GameMatchView({
               )}
             </div>
 
-            {/* Blitz Score */}
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/20 border border-amber-400/40">
+            <div className="h-9 flex items-center gap-1.5 px-3 rounded-xl bg-amber-500/20 border border-amber-400/40">
               <span className="text-[10px] uppercase font-bold text-amber-200/80">
                 Очки
               </span>
@@ -1075,196 +1101,195 @@ export default function GameMatchView({
               </span>
             </div>
 
-            {/* Combo Multiplier */}
             <div
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-xl border text-xs font-black ${
+              className={`h-9 flex items-center gap-1 px-2.5 rounded-xl border text-xs font-black tabular-nums ${
                 (matchState.blitzCombo ?? 1) >= 3
                   ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200 shadow-[0_0_10px_rgba(52,211,153,0.3)]'
                   : 'bg-white/10 border-white/15 text-slate-200'
               }`}
             >
-              <Zap className="w-3.5 h-3.5 text-amber-300" />
+              <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span>x{matchState.blitzCombo ?? 1}</span>
             </div>
           </div>
         ) : (
-        <div className="flex items-center gap-2 sm:gap-4 flex-1 justify-center min-w-0">
-          {/* Player 1 Card */}
-          <div
-            className={`flex items-center gap-2 px-2.5 py-1 rounded-xl border transition ${
-              matchState.currentPlayer === 0
-                ? mode === 'pool'
-                  ? 'bg-sky-500/20 border-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.25)]'
-                  : 'bg-emerald-500/20 border-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.25)]'
-                : 'bg-white/5 border-white/10 opacity-70'
-            }`}
-          >
-            <div className="text-left">
-              <div className="text-xs font-bold flex items-center gap-1.5">
-                <span>{matchState.players[0].name}</span>
-                {matchState.currentPlayer === 0 && (
-                  <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-                )}
-              </div>
-              {mode === 'pool' ? (
-                <div className="flex items-center gap-1 mt-0.5">
-                  {matchState.players[0].group === null ? (
-                    <span className="text-[10px] text-slate-300">
-                      Открытый стол
-                    </span>
-                  ) : p0SolidsOrStripes.length === 0 ? (
-                    <span className="text-[10px] font-bold text-amber-300">
-                      Чёрный №8!
-                    </span>
-                  ) : (
-                    p0SolidsOrStripes.map((id) => (
-                      <MiniBall3D
-                        key={id}
-                        id={id}
-                        mode="pool"
-                        color={POOL_MINI_COLORS[id]}
-                        sizePx={14}
-                      />
-                    ))
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-center gap-0.5 mt-0.5">
-                  {Array.from({ length: 8 }).map((_, idx) => (
-                    <MiniBall3D
-                      key={idx}
-                      mode="russian"
-                      pocketed={idx < matchState.players[0].score}
-                      sizePx={12}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-            {mode === 'russian' && (
-              <div className="text-lg font-black px-2 py-0.5 rounded-lg bg-black/40 text-amber-300">
-                {matchState.players[0].score}
-              </div>
-            )}
-          </div>
-
-          {/* VS / Mode Badge */}
-          <div className="hidden md:flex flex-col items-center text-center px-1">
-            <span className="text-[10px] uppercase tracking-widest text-white/50 font-semibold">
-              {subMode === 'challenge'
-                ? challengeLevel?.title ?? 'Испытание'
-                : subMode === 'tournament'
-                ? matchState.tournamentStageLabel ?? 'Кубок'
-                : mode === 'pool'
-                ? '8-Ball Пул'
-                : 'Пирамида'}
-            </span>
-            <span className="text-[11px] font-medium text-amber-300/90 max-w-[260px] truncate">
-              {matchState.statusBanner}
-            </span>
-          </div>
-
-          {/* Player 2 / AI / Tournament / Challenge / Practice Card */}
-          {subMode === 'ai' ||
-          subMode === 'pass_and_play' ||
-          subMode === 'tournament' ? (
+          <div className="flex items-center gap-2 sm:gap-3 justify-center min-w-0">
+            {/* Player 1 Symmetrical Card (Fixed h-11) */}
             <div
-              className={`flex items-center gap-2 px-2.5 py-1 rounded-xl border transition ${
-                matchState.currentPlayer === 1
+              className={`h-11 flex items-center gap-2.5 px-3 rounded-xl border transition min-w-[128px] sm:min-w-[164px] justify-between ${
+                matchState.currentPlayer === 0
                   ? mode === 'pool'
                     ? 'bg-sky-500/20 border-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.25)]'
                     : 'bg-emerald-500/20 border-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.25)]'
-                  : 'bg-white/5 border-white/10 opacity-70'
+                  : 'bg-white/5 border-white/10 opacity-75'
               }`}
             >
-              {mode === 'russian' && (
-                <div className="text-lg font-black px-2 py-0.5 rounded-lg bg-black/40 text-amber-300">
-                  {matchState.players[1].score}
-                </div>
-              )}
-              <div className="text-right">
-                <div className="text-xs font-bold flex items-center justify-end gap-1.5">
-                  {matchState.currentPlayer === 1 && (
-                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+              <div className="text-left min-w-0">
+                <div className="text-xs font-bold flex items-center gap-1.5 leading-none">
+                  <span className="truncate">{matchState.players[0].name}</span>
+                  {matchState.currentPlayer === 0 && (
+                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
                   )}
-                  <span>{matchState.players[1].name}</span>
                 </div>
                 {mode === 'pool' ? (
-                  <div className="flex items-center justify-end gap-1 mt-0.5">
-                    {matchState.players[1].group === null ? (
-                      <span className="text-[10px] text-slate-300">
+                  <div className="flex items-center gap-1 mt-1 h-3.5">
+                    {matchState.players[0].group === null ? (
+                      <span className="text-[10px] text-slate-300 leading-none">
                         Открытый стол
                       </span>
-                    ) : p1SolidsOrStripes.length === 0 ? (
-                      <span className="text-[10px] font-bold text-amber-300">
+                    ) : p0SolidsOrStripes.length === 0 ? (
+                      <span className="text-[10px] font-bold text-amber-300 leading-none">
                         Чёрный №8!
                       </span>
                     ) : (
-                      p1SolidsOrStripes.map((id) => (
+                      p0SolidsOrStripes.map((id) => (
                         <MiniBall3D
                           key={id}
                           id={id}
                           mode="pool"
                           color={POOL_MINI_COLORS[id]}
-                          sizePx={14}
+                          sizePx={13}
                         />
                       ))
                     )}
                   </div>
                 ) : (
-                  <div className="flex items-center justify-end gap-0.5 mt-0.5">
+                  <div className="flex items-center gap-0.5 mt-1 h-3.5">
                     {Array.from({ length: 8 }).map((_, idx) => (
                       <MiniBall3D
                         key={idx}
                         mode="russian"
-                        pocketed={idx < matchState.players[1].score}
-                        sizePx={12}
+                        pocketed={idx < matchState.players[0].score}
+                        sizePx={11}
                       />
                     ))}
                   </div>
                 )}
               </div>
+              {mode === 'russian' && (
+                <div className="w-7 h-7 flex items-center justify-center text-sm font-black rounded-lg bg-black/50 border border-white/10 text-amber-300 tabular-nums shrink-0">
+                  {matchState.players[0].score}
+                </div>
+              )}
             </div>
-          ) : subMode === 'challenge' ? (
-            <div className="px-3 py-1 rounded-xl bg-amber-500/20 border border-amber-400/40 text-xs font-bold text-amber-200 flex items-center gap-2">
-              <span>Ударов: {matchState.challengeShotsLeft ?? 0}</span>
-              <span>•</span>
-              <span>
-                Цель: {matchState.challengePotsCount ?? 0}/
-                {challengeLevel?.targetPots ?? 1}
+
+            {/* Center Matchup Crest / Banner */}
+            <div className="hidden md:flex flex-col items-center justify-center text-center px-1.5 min-w-0">
+              <span className="text-[10px] uppercase tracking-widest text-white/55 font-bold leading-tight">
+                {subMode === 'challenge'
+                  ? challengeLevel?.title ?? 'Испытание'
+                  : subMode === 'tournament'
+                  ? matchState.tournamentStageLabel ?? 'Кубок'
+                  : mode === 'pool'
+                  ? '8-Ball Пул'
+                  : 'Пирамида'}
+              </span>
+              <span className="text-[11px] font-semibold text-amber-300/95 max-w-[230px] truncate leading-tight mt-0.5">
+                {matchState.statusBanner}
               </span>
             </div>
-          ) : (
-            <div className="px-3 py-1 rounded-xl bg-amber-500/15 border border-amber-400/30 text-xs font-semibold text-amber-200">
-              Свободная тренировка
-            </div>
-          )}
-        </div>
+
+            {/* Player 2 / AI / Tournament / Challenge / Practice Symmetrical Card */}
+            {subMode === 'ai' ||
+            subMode === 'pass_and_play' ||
+            subMode === 'tournament' ? (
+              <div
+                className={`h-11 flex items-center gap-2.5 px-3 rounded-xl border transition min-w-[128px] sm:min-w-[164px] justify-between ${
+                  matchState.currentPlayer === 1
+                    ? mode === 'pool'
+                      ? 'bg-sky-500/20 border-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.25)]'
+                      : 'bg-emerald-500/20 border-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.25)]'
+                    : 'bg-white/5 border-white/10 opacity-75'
+                }`}
+              >
+                {mode === 'russian' && (
+                  <div className="w-7 h-7 flex items-center justify-center text-sm font-black rounded-lg bg-black/50 border border-white/10 text-amber-300 tabular-nums shrink-0">
+                    {matchState.players[1].score}
+                  </div>
+                )}
+                <div className="text-right min-w-0 ml-auto">
+                  <div className="text-xs font-bold flex items-center justify-end gap-1.5 leading-none">
+                    {matchState.currentPlayer === 1 && (
+                      <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                    )}
+                    <span className="truncate">{matchState.players[1].name}</span>
+                  </div>
+                  {mode === 'pool' ? (
+                    <div className="flex items-center justify-end gap-1 mt-1 h-3.5">
+                      {matchState.players[1].group === null ? (
+                        <span className="text-[10px] text-slate-300 leading-none">
+                          Открытый стол
+                        </span>
+                      ) : p1SolidsOrStripes.length === 0 ? (
+                        <span className="text-[10px] font-bold text-amber-300 leading-none">
+                          Чёрный №8!
+                        </span>
+                      ) : (
+                        p1SolidsOrStripes.map((id) => (
+                          <MiniBall3D
+                            key={id}
+                            id={id}
+                            mode="pool"
+                            color={POOL_MINI_COLORS[id]}
+                            sizePx={13}
+                          />
+                        ))
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-end gap-0.5 mt-1 h-3.5">
+                      {Array.from({ length: 8 }).map((_, idx) => (
+                        <MiniBall3D
+                          key={idx}
+                          mode="russian"
+                          pocketed={idx < matchState.players[1].score}
+                          sizePx={11}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : subMode === 'challenge' ? (
+              <div className="h-11 px-3.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-xs font-bold text-amber-200 flex items-center gap-2 tabular-nums">
+                <span>Ударов: {matchState.challengeShotsLeft ?? 0}</span>
+                <span>•</span>
+                <span>
+                  Цель: {matchState.challengePotsCount ?? 0}/
+                  {challengeLevel?.targetPots ?? 1}
+                </span>
+              </div>
+            ) : (
+              <div className="h-11 px-3.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-xs font-semibold text-amber-200 flex items-center">
+                Свободная тренировка
+              </div>
+            )}
+          </div>
         )}
 
-        {/* Right: Quick Action Badge (Replay, 8-ball pocket call, Russian cue ball badge, Undo in Practice) */}
-        <div className="flex items-center gap-1.5">
+        {/* Right: Uniform Height Quick Action Badges & Restart Button */}
+        <div className="flex items-center justify-end gap-1.5">
           {lastPotReplay &&
             !isReplaying &&
             matchState.phase !== 'shooting' &&
             matchState.phase !== 'ai_thinking' && (
               <button
                 onClick={handleWatchReplay}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-red-500/20 border border-red-400/50 text-[11px] font-bold text-red-200 hover:bg-red-500/30 active:scale-95 transition"
+                className="h-9 flex items-center gap-1.5 px-2.5 rounded-xl bg-red-500/20 border border-red-400/50 text-[11px] font-bold text-red-200 hover:bg-red-500/30 active:scale-95 transition"
                 title="Посмотреть повтор последнего результативного удара"
               >
-                <Video className="w-3.5 h-3.5 text-red-400" />
+                <Video className="w-3.5 h-3.5 text-red-400 shrink-0" />
                 <span className="hidden lg:inline">Повтор</span>
               </button>
             )}
           {subMode === 'practice' && practiceUndo && (
             <button
               onClick={handleUndoPracticeShot}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/50 text-[11px] font-bold text-amber-200 hover:bg-amber-400/30 active:scale-95 transition"
+              className="h-9 flex items-center gap-1.5 px-2.5 rounded-xl bg-amber-400/20 border border-amber-400/50 text-[11px] font-bold text-amber-200 hover:bg-amber-400/30 active:scale-95 transition"
               title="Вернуть позицию до удара"
             >
-              <Undo2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Повтор</span>
+              <Undo2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Отмена</span>
             </button>
           )}
           {shootingEightNow && (
@@ -1273,19 +1298,19 @@ export default function GameMatchView({
                 const nextP = ((matchState.calledPocket ?? 0) + 1) % 6;
                 setMatchState((prev) => ({ ...prev, calledPocket: nextP }));
               }}
-              className="px-2.5 py-1 rounded-xl bg-amber-400/20 border border-amber-400 text-[11px] font-bold text-amber-300 hover:bg-amber-400/30 transition"
+              className="h-9 flex items-center px-2.5 rounded-xl bg-amber-400/20 border border-amber-400 text-[11px] font-bold text-amber-300 hover:bg-amber-400/30 transition tabular-nums"
             >
-              Заказ: Луза #{(matchState.calledPocket ?? 0) + 1}
+              Луза #{(matchState.calledPocket ?? 0) + 1}
             </button>
           )}
           {mode === 'russian' && !matchState.isBreakShot && (
-            <div className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/30 text-[11px] text-amber-200 font-semibold">
-              Биток: {matchState.cueBallId === 0 ? 'Красный' : `№${matchState.cueBallId}`}
+            <div className="hidden sm:flex h-9 items-center gap-1 px-2.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-[11px] text-amber-200 font-semibold tabular-nums">
+              Биток: {matchState.cueBallId === 0 ? 'Б' : `№${matchState.cueBallId}`}
             </div>
           )}
           <button
             onClick={handleRestartMatch}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition"
+            className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 border border-white/10 hover:bg-white/20 active:scale-95 transition"
             title="Начать партию заново"
           >
             <RotateCcw className="w-4 h-4 text-white/85" />
@@ -1294,51 +1319,50 @@ export default function GameMatchView({
       </header>
 
       {/* Mobile compact status ticker */}
-      <div className="md:hidden text-center py-0.5 px-3 bg-black/30 text-[11px] text-amber-200/95 truncate border-b border-white/5">
+      <div className="md:hidden h-6 flex items-center justify-center px-3 bg-slate-950/80 text-[11px] text-amber-200/95 truncate border-b border-white/5">
         {matchState.statusBanner}
       </div>
 
-      {/* MAIN PLAY AREA: [Left Controls] + [Billiards Table Canvas] + [Right Power Slider] */}
-      <div className="flex-1 flex items-center justify-between min-h-0 px-1.5 sm:px-3 py-1 gap-1.5 sm:gap-3">
-        {/* LEFT ANDROID CONTROLS: Cue Spin Button + Micro-Aim Wheel */}
-        <div className="shrink-0 flex flex-col items-center justify-center gap-2.5 h-full py-1 z-10 w-12 sm:w-14">
-          {/* Spin ("Винт") Button */}
-          <button
-            onClick={() => isHumanTurn && setShowSpinModal(true)}
-            disabled={!isHumanTurn}
-            className={`group relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-white via-slate-100 to-slate-300 shadow-lg border-2 border-amber-400/80 flex items-center justify-center transition active:scale-95 ${
-              !isHumanTurn ? 'opacity-40' : 'hover:scale-105'
-            }`}
-            title="Точка удара / Винт (Накат, Оттяжка)"
-          >
-            <Crosshair className="w-6 h-6 text-slate-400/60" />
-            {/* Live red cue tip dot */}
-            <span
-              style={{
-                transform: `translate(${spin.x * 13}px, ${-spin.y * 13}px)`,
-              }}
-              className="absolute w-3 h-3 rounded-full bg-red-600 ring-2 ring-white shadow"
-            />
-            <span className=" -bottom-4 absolute text-[9px] font-bold text-white/75 tracking-tight">
+      {/* MAIN PLAY AREA: Symmetrical [56px Left Sidebar] + [3D Table Canvas] + [56px Right Sidebar] */}
+      <div className="flex-1 flex items-center justify-between min-h-0 px-2 sm:px-3 py-1.5 gap-2 sm:gap-3">
+        {/* LEFT ANDROID CONTROLS (Exact w-14): Cue Spin Sphere + Micro-Aim Wheel */}
+        <div className="shrink-0 flex flex-col items-center justify-center gap-2 h-full max-h-64 py-1 z-10 w-14">
+          <div className="flex flex-col items-center gap-1 shrink-0">
+            <button
+              onClick={() => isHumanTurn && setShowSpinModal(true)}
+              disabled={!isHumanTurn}
+              className={`group relative w-11 h-11 rounded-full bg-gradient-to-br from-white via-slate-100 to-slate-300 shadow-[0_6px_14px_rgba(0,0,0,0.65)] border-2 border-amber-400/85 flex items-center justify-center transition active:scale-95 ${
+                !isHumanTurn ? 'opacity-40' : 'hover:scale-105'
+              }`}
+              title="Точка удара / Винт (Накат, Оттяжка)"
+            >
+              <Crosshair className="w-5 h-5 text-slate-400/65" />
+              <span
+                style={{
+                  transform: `translate(${spin.x * 12}px, ${-spin.y * 12}px)`,
+                }}
+                className="absolute w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-white shadow"
+              />
+            </button>
+            <span className="text-[9px] font-extrabold text-white/75 uppercase tracking-wider leading-none">
               ВИНТ
             </span>
-          </button>
+          </div>
 
-          {/* Fine-Tune Aim Wheel ("Колесо микроподстройки прицела") */}
-          <div className="flex flex-col items-center mt-3 flex-1 max-h-48 w-full">
+          {/* Fine-Tune Aim Wheel */}
+          <div className="flex flex-col items-center flex-1 min-h-0 w-full">
             <div
               onPointerDown={handleWheelDown}
               onPointerMove={handleWheelMove}
               onPointerUp={handleWheelUp}
               onPointerCancel={handleWheelUp}
-              className={`relative flex-1 w-10 sm:w-11 rounded-2xl bg-slate-900/90 border border-white/20 shadow-inner overflow-hidden touch-none flex flex-col items-center justify-between py-2 ${
+              className={`relative flex-1 w-11 rounded-2xl bg-slate-900/95 border border-white/20 shadow-inner overflow-hidden touch-none flex flex-col items-center justify-between py-2 ${
                 isHumanTurn && matchState.phase === 'aiming'
                   ? 'cursor-ns-resize'
                   : 'opacity-40 pointer-events-none'
               }`}
               title="Колесо точной микроподстройки угла прицела"
             >
-              {/* Ridged wheel ticks */}
               <div className="absolute inset-0 flex flex-col justify-around pointer-events-none">
                 {Array.from({ length: 9 }).map((_, idx) => (
                   <div
@@ -1346,16 +1370,16 @@ export default function GameMatchView({
                     style={{
                       transform: `translateY(${wheelOffset * 0.5}px)`,
                     }}
-                    className={`mx-1.5 h-[2px] rounded-full ${
-                      idx === 4 ? 'bg-amber-400 h-[3px]' : 'bg-white/25'
+                    className={`mx-2 h-[2px] rounded-full ${
+                      idx === 4 ? 'bg-amber-400 h-[2.5px]' : 'bg-white/25'
                     }`}
                   />
                 ))}
               </div>
-              <span className="relative z-10 text-[8px] font-bold uppercase text-amber-300/90 bg-slate-950/80 px-1 rounded">
+              <span className="relative z-10 text-[8px] font-bold uppercase text-amber-300/95 bg-slate-950/90 px-1.5 py-0.5 rounded leading-none">
                 Точно
               </span>
-              <span className="relative z-10 text-[8px] text-white/50 bg-slate-950/80 px-1 rounded">
+              <span className="relative z-10 text-[9px] text-white/65 bg-slate-950/90 px-1.5 py-0.5 rounded leading-none">
                 ↕
               </span>
             </div>
@@ -1371,7 +1395,7 @@ export default function GameMatchView({
             particlesRef={particlesRef}
             shockwavesRef={shockwavesRef}
             cameraShakeRef={cameraShakeRef}
-            clutchFocus={clutchFocus}
+            clutchFocusRef={clutchFocusRef}
             table={table}
             cueSkin={cueSkin}
             matchState={matchState}
@@ -1418,8 +1442,8 @@ export default function GameMatchView({
           />
         </div>
 
-        {/* RIGHT ANDROID CONTROLS: Vertical Power Cue Slider OR Ball-in-Hand Confirm */}
-        <div className="shrink-0 flex flex-col items-center justify-center h-full py-1 z-10 w-12 sm:w-14">
+        {/* RIGHT ANDROID CONTROLS (Exact w-14): Symmetrical Vertical Power Cue Slider */}
+        <div className="shrink-0 flex flex-col items-center justify-center h-full max-h-64 py-1 z-10 w-14">
           {matchState.phase === 'ball_in_hand' && !activePlayer.isAI ? (
             <button
               onClick={() => {
@@ -1430,14 +1454,14 @@ export default function GameMatchView({
                 }));
                 autoOrientAimToBestBall(matchState, ballsRef.current);
               }}
-              className="flex flex-col items-center justify-center gap-1.5 w-12 py-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black shadow-lg active:scale-95 transition"
+              className="flex flex-col items-center justify-center gap-1.5 w-11 py-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black shadow-lg active:scale-95 transition"
             >
               <Check className="w-6 h-6" />
               <span className="text-[10px] uppercase tracking-tight">Ок</span>
             </button>
           ) : (
-            <div className="flex flex-col items-center h-full max-h-64 w-full">
-              <div className="text-[10px] font-black text-amber-300 mb-1 tabular-nums">
+            <div className="flex flex-col items-center h-full w-full gap-1.5">
+              <div className="h-4 flex items-center justify-center text-[10px] font-black text-amber-300 tabular-nums leading-none">
                 {powerCancelZone
                   ? 'ОТМ'
                   : `${Math.round(pullPower * 100)}%`}
@@ -1448,10 +1472,10 @@ export default function GameMatchView({
                 onPointerMove={handlePowerMove}
                 onPointerUp={handlePowerUp}
                 onPointerCancel={handlePowerUp}
-                className={`relative flex-1 w-11 sm:w-12 rounded-2xl border overflow-hidden touch-none select-none transition ${
+                className={`relative flex-1 w-11 rounded-2xl border overflow-hidden touch-none select-none transition ${
                   powerCancelZone
-                    ? 'bg-red-950/80 border-red-400'
-                    : 'bg-slate-900/90 border-white/25'
+                    ? 'bg-red-950/90 border-red-400'
+                    : 'bg-slate-900/95 border-white/20'
                 } ${
                   isHumanTurn && matchState.phase === 'aiming'
                     ? 'cursor-grab active:cursor-grabbing'
@@ -1459,7 +1483,6 @@ export default function GameMatchView({
                 }`}
                 title="Потяните вниз для силы удара (уведите палец вбок для отмены)"
               >
-                {/* Power gradient fill */}
                 <div
                   style={{ height: `${Math.round(pullPower * 100)}%` }}
                   className={`absolute top-0 left-0 right-0 transition-none ${
@@ -1473,12 +1496,11 @@ export default function GameMatchView({
                   }`}
                 />
 
-                {/* Visual miniature cue handle knob inside slider */}
                 <div
                   style={{
                     top: `calc(${Math.min(90, pullPower * 88)}% + 4px)`,
                   }}
-                  className={`absolute left-1 right-1 h-5 rounded-lg border shadow-md flex items-center justify-center text-[9px] font-black ${
+                  className={`absolute left-1 right-1 h-5 rounded-lg border shadow-md flex items-center justify-center text-[9px] font-black leading-none ${
                     powerCancelZone
                       ? 'bg-red-500 border-white text-white'
                       : 'bg-gradient-to-r from-amber-300 to-yellow-500 border-amber-900 text-slate-950'
@@ -1487,7 +1509,6 @@ export default function GameMatchView({
                   {powerCancelZone ? '✕' : 'КИЙ'}
                 </div>
 
-                {/* Scale ticks */}
                 <div className="absolute inset-y-3 right-1 flex flex-col justify-between pointer-events-none">
                   {Array.from({ length: 6 }).map((_, idx) => (
                     <span key={idx} className="w-1.5 h-[1.5px] bg-white/35" />
@@ -1495,7 +1516,7 @@ export default function GameMatchView({
                 </div>
               </div>
 
-              <span className="text-[9px] font-bold text-white/70 mt-1 uppercase">
+              <span className="text-[9px] font-extrabold text-white/75 uppercase tracking-wider leading-none">
                 Удар ↓
               </span>
             </div>
