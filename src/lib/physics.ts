@@ -5,6 +5,7 @@ import {
   CushionSegment,
   FloatingCallout,
   GameMode,
+  ImpactShockwave,
   JawCorner,
   Pocket,
   PocketDropAnim,
@@ -343,6 +344,8 @@ export interface ActiveShotTracker {
   dropAnims: PocketDropAnim[];
   callouts: FloatingCallout[];
   particles: ChalkParticle[];
+  shockwaves: ImpactShockwave[];
+  cameraImpulse: number;
 }
 
 export function initiateShot(
@@ -398,6 +401,20 @@ export function initiateShot(
     });
   }
 
+  const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const shockwaves: ImpactShockwave[] = [];
+  if (clampedPower >= 0.52) {
+    shockwaves.push({
+      id: `strike-${nowMs}`,
+      x: cueStart.x,
+      y: cueStart.y,
+      maxRadius: table.ballRadius * (1.8 + clampedPower * 1.6),
+      color: table.mode === 'pool' ? '#7dd3fc' : '#fde68a',
+      durationMs: 280,
+      startedAt: nowMs,
+    });
+  }
+
   return {
     strikerBallId: strikerId,
     shotDirX: dx,
@@ -416,6 +433,8 @@ export function initiateShot(
     dropAnims: [],
     callouts: [],
     particles,
+    shockwaves,
+    cameraImpulse: clampedPower >= 0.65 ? (clampedPower - 0.55) * 6.2 : 0,
   };
 }
 
@@ -442,10 +461,12 @@ function closestPointOnSegment(
 export function stepPhysicsFrame(
   balls: Ball[],
   table: TableConfig,
-  tracker: ActiveShotTracker
+  tracker: ActiveShotTracker,
+  timeScale = 1
 ): boolean {
   const SUBSTEPS = 10;
-  const dt = 1 / SUBSTEPS;
+  const clampedScale = Math.max(0.15, Math.min(1, timeScale));
+  const dt = clampedScale / SUBSTEPS;
   const subFriction = Math.pow(table.friction, dt);
   const stopThreshold = 0.045;
 
@@ -550,6 +571,36 @@ export function stepPhysicsFrame(
             startedAt: nowMs,
           });
 
+          // Cinematic Pocket Light Flare + Celebratory Ember Burst!
+          tracker.shockwaves.push({
+            id: `pocket-${b.id}-${nowMs}-${Math.random()}`,
+            x: pocket.x,
+            y: pocket.y,
+            maxRadius: pocket.visualRadius * 2.55,
+            color: isFoulScratch ? '#f87171' : calloutColor,
+            durationMs: 540,
+            startedAt: nowMs,
+            isPocketFlare: true,
+          });
+          const emberCount = isFoulScratch ? 8 : 15;
+          for (let ep = 0; ep < emberCount; ep++) {
+            const ang = (ep / emberCount) * Math.PI * 2 + Math.random() * 0.4;
+            const spd = 0.7 + Math.random() * 2.3;
+            tracker.particles.push({
+              x: pocket.x,
+              y: pocket.y,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              color: isFoulScratch
+                ? '#fca5a5'
+                : ep % 2 === 0
+                ? '#fef08a'
+                : calloutColor,
+              alpha: 0.95,
+              size: 1.6 + Math.random() * 2.1,
+            });
+          }
+
           tracker.pocketedEvents.push({
             ballId: b.id,
             pocketId: pocket.id,
@@ -621,7 +672,47 @@ export function stepPhysicsFrame(
             b.vx += ix;
             b.vy += iy;
 
-            soundEngine.playBallHit(Math.abs(velAlongNormal), table.maxShotSpeed, table.mode);
+            const impactSpeed = Math.abs(velAlongNormal);
+            soundEngine.playBallHit(impactSpeed, table.maxShotSpeed, table.mode);
+
+            // Cinematic Collision Shockwave + Micro-Sparks + Camera Impulse on solid impacts
+            if (impactSpeed > 3.6) {
+              const nowHit = typeof performance !== 'undefined' ? performance.now() : Date.now();
+              const cx = (a.x + b.x) * 0.5;
+              const cy = (a.y + b.y) * 0.5;
+              const ratio = Math.min(1, impactSpeed / table.maxShotSpeed);
+              if (impactSpeed > 5.2 && tracker.shockwaves.length < 18) {
+                tracker.shockwaves.push({
+                  id: `hit-${a.id}-${b.id}-${nowHit}-${Math.random()}`,
+                  x: cx,
+                  y: cy,
+                  maxRadius: a.radius * (1.7 + ratio * 2.1),
+                  color: '#fef9c3',
+                  durationMs: 240 + ratio * 120,
+                  startedAt: nowHit,
+                });
+              }
+              if (impactSpeed > 8.0) {
+                tracker.cameraImpulse = Math.max(
+                  tracker.cameraImpulse,
+                  Math.min(5.2, ratio * 5.8)
+                );
+              }
+              const sparkCnt = Math.min(7, Math.floor(ratio * 8));
+              for (let sp = 0; sp < sparkCnt; sp++) {
+                const sang = Math.random() * Math.PI * 2;
+                const sspd = 0.6 + Math.random() * 2.2 * ratio;
+                tracker.particles.push({
+                  x: cx,
+                  y: cy,
+                  vx: Math.cos(sang) * sspd,
+                  vy: Math.sin(sang) * sspd,
+                  color: sp % 2 === 0 ? '#ffffff' : '#fde68a',
+                  alpha: 0.9,
+                  size: 1.1 + Math.random() * 1.4,
+                });
+              }
+            }
           }
         }
       }

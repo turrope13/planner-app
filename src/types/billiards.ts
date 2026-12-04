@@ -82,6 +82,17 @@ export interface ChalkParticle {
   size: number;
 }
 
+export interface ImpactShockwave {
+  id: string;
+  x: number;
+  y: number;
+  maxRadius: number;
+  color: string;
+  durationMs: number;
+  startedAt: number;
+  isPocketFlare?: boolean;
+}
+
 export interface Pocket {
   id: number; // 0: TL, 1: TM, 2: TR, 3: BL, 4: BM, 5: BR
   name: string;

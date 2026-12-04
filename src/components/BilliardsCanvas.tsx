@@ -7,6 +7,7 @@ import {
   CueSkin,
   FloatingCallout,
   GlobalSettings,
+  ImpactShockwave,
   MatchState,
   PocketDropAnim,
   Spin,
@@ -25,6 +26,9 @@ interface BilliardsCanvasProps {
   dropAnimsRef: React.MutableRefObject<PocketDropAnim[]>;
   calloutsRef: React.MutableRefObject<FloatingCallout[]>;
   particlesRef: React.MutableRefObject<ChalkParticle[]>;
+  shockwavesRef?: React.MutableRefObject<ImpactShockwave[]>;
+  cameraShakeRef?: React.MutableRefObject<number>;
+  clutchFocus?: { active: boolean; x: number; y: number } | null;
   table: TableConfig;
   cueSkin: CueSkin;
   matchState: MatchState;
@@ -46,6 +50,9 @@ export default function BilliardsCanvas({
   dropAnimsRef,
   calloutsRef,
   particlesRef,
+  shockwavesRef,
+  cameraShakeRef,
+  clutchFocus = null,
   table,
   cueSkin,
   matchState,
@@ -61,6 +68,23 @@ export default function BilliardsCanvas({
   onConfirmBallInHand,
 }: BilliardsCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const camStateRef = useRef<{ zoom: number; fx: number; fy: number }>({
+    zoom: 1,
+    fx: 0,
+    fy: 0,
+  });
+  const dustMotesRef = useRef<
+    Array<{ x: number; y: number; vx: number; vy: number; r: number; phase: number }>
+  >(
+    Array.from({ length: 24 }, (_, idx) => ({
+      x: ((idx * 137.5) % 100) / 100,
+      y: ((idx * 73.1) % 100) / 100,
+      vx: (((idx % 5) - 2) * 0.00012) || 0.00008,
+      vy: -0.00009 - (idx % 3) * 0.00005,
+      r: 1.1 + (idx % 4) * 0.65,
+      phase: idx * 0.8,
+    }))
+  );
   const texturesRef = useRef<{
     mahogany: HTMLImageElement | null;
     ebony: HTMLImageElement | null;
@@ -167,6 +191,44 @@ export default function BilliardsCanvas({
       const hq = settings.highQualityGraphics;
 
       ctx.clearRect(0, 0, totalW, totalH);
+
+      // Smooth Cinematic Camera Zoom (Clutch Shot Bullet-Time) + Damped Impact Micro-Shake
+      ctx.save();
+      if (hq) {
+        const cam = camStateRef.current;
+        const targetZoom = clutchFocus?.active ? 1.15 : 1.0;
+        const targetFx = clutchFocus?.active
+          ? rw + clutchFocus.x
+          : totalW * 0.5;
+        const targetFy = clutchFocus?.active
+          ? rw + clutchFocus.y
+          : totalH * 0.5;
+
+        cam.zoom += (targetZoom - cam.zoom) * 0.09;
+        if (cam.fx === 0 && cam.fy === 0) {
+          cam.fx = totalW * 0.5;
+          cam.fy = totalH * 0.5;
+        } else {
+          cam.fx += (targetFx - cam.fx) * 0.09;
+          cam.fy += (targetFy - cam.fy) * 0.09;
+        }
+
+        let shakeX = 0;
+        let shakeY = 0;
+        if (cameraShakeRef && cameraShakeRef.current > 0.08) {
+          const mag = cameraShakeRef.current;
+          shakeX = (Math.random() - 0.5) * mag * 2;
+          shakeY = (Math.random() - 0.5) * mag * 2;
+          cameraShakeRef.current *= 0.84;
+          if (cameraShakeRef.current < 0.08) cameraShakeRef.current = 0;
+        }
+
+        if (Math.abs(cam.zoom - 1) > 0.002 || shakeX !== 0 || shakeY !== 0) {
+          ctx.translate(totalW * 0.5 + shakeX, totalH * 0.5 + shakeY);
+          ctx.scale(cam.zoom, cam.zoom);
+          ctx.translate(-cam.fx, -cam.fy);
+        }
+      }
 
       // 1. Sculpted 3D Hardwood Cabinet Frame with Real Wood Grain & Piano Lacquer Sheen
       ctx.save();
@@ -327,20 +389,44 @@ export default function BilliardsCanvas({
         ctx.restore();
       }
 
-      // Soft warm overhead arena spotlight cone across center slate
+      // Soft warm Twin Overhead Billiard Chandelier Spotlights + Velvety Cinema Corner Vignette
       if (hq) {
-        const lampGlow = ctx.createRadialGradient(
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        for (const lxRatio of [0.3, 0.7]) {
+          const lx = pw * lxRatio;
+          const ly = ph * 0.5;
+          const lampCone = ctx.createRadialGradient(lx, ly, 8, lx, ly, ph * 0.78);
+          lampCone.addColorStop(
+            0,
+            table.mode === 'russian'
+              ? 'rgba(254, 243, 199, 0.14)'
+              : 'rgba(224, 242, 254, 0.13)'
+          );
+          lampCone.addColorStop(
+            0.52,
+            table.mode === 'russian'
+              ? 'rgba(253, 230, 138, 0.05)'
+              : 'rgba(186, 230, 253, 0.04)'
+          );
+          lampCone.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = lampCone;
+          ctx.fillRect(-14, -14, pw + 28, ph + 28);
+        }
+        ctx.restore();
+
+        // Subtle outer corner cinema vignette on cloth
+        const clothVignette = ctx.createRadialGradient(
           pw * 0.5,
           ph * 0.5,
-          10,
+          ph * 0.35,
           pw * 0.5,
           ph * 0.5,
-          pw * 0.46
+          pw * 0.68
         );
-        lampGlow.addColorStop(0, 'rgba(255, 251, 235, 0.11)');
-        lampGlow.addColorStop(0.6, 'rgba(255, 251, 235, 0.03)');
-        lampGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = lampGlow;
+        clothVignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        clothVignette.addColorStop(1, 'rgba(0, 0, 0, 0.32)');
+        ctx.fillStyle = clothVignette;
         ctx.fillRect(0, 0, pw, ph);
       }
 
@@ -729,6 +815,57 @@ export default function BilliardsCanvas({
         drawBall(ctx, b, table.mode, settings.highQualityGraphics);
       }
 
+      // 8a-2. Cinematic Impact Shockwaves & Pocket Lens Flares
+      if (hq && shockwavesRef) {
+        shockwavesRef.current = shockwavesRef.current.filter((sw) => {
+          const elapsed = nowMs - sw.startedAt;
+          if (elapsed >= sw.durationMs) return false;
+          const t = elapsed / sw.durationMs;
+          const easeOut = 1 - Math.pow(1 - t, 3);
+          const curR = Math.max(2, sw.maxRadius * easeOut);
+          const alpha = (1 - t) * (sw.isPocketFlare ? 0.85 : 0.65);
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          if (sw.isPocketFlare) {
+            // Radial cinema pocket bloom + horizontal anamorphic streak!
+            const flareGrad = ctx.createRadialGradient(
+              sw.x,
+              sw.y,
+              1,
+              sw.x,
+              sw.y,
+              curR
+            );
+            flareGrad.addColorStop(0, '#ffffff');
+            flareGrad.addColorStop(0.35, sw.color);
+            flareGrad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = flareGrad;
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, curR, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Subtle cinema anamorphic horizontal lens streak
+            ctx.globalAlpha = alpha * 0.65;
+            ctx.fillStyle = sw.color;
+            ctx.beginPath();
+            ctx.ellipse(sw.x, sw.y, curR * 1.65, 2.2 * (1 - t), 0, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // Crisp expanding collision shockwave ring
+            ctx.globalAlpha = alpha;
+            ctx.strokeStyle = sw.color;
+            ctx.lineWidth = Math.max(0.8, 2.8 * (1 - t));
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, curR, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+          return true;
+        });
+      }
+
       // 8b. Chalk Puff Particles
       particlesRef.current = particlesRef.current.filter((pt) => {
         pt.x += pt.vx;
@@ -817,45 +954,109 @@ export default function BilliardsCanvas({
           }
 
           const linePrimaryColor = isIllegalHitWarning
-            ? 'rgba(248, 113, 113, 0.88)'
-            : 'rgba(255, 255, 255, 0.82)';
+            ? 'rgba(248, 113, 113, 0.92)'
+            : 'rgba(255, 255, 255, 0.88)';
+          const glowBeamColor = isIllegalHitWarning
+            ? 'rgba(239, 68, 68, 0.32)'
+            : table.mode === 'pool'
+            ? 'rgba(56, 189, 248, 0.28)'
+            : 'rgba(251, 191, 36, 0.26)';
 
-          // Primary ray from striker to ghost ball
+          // Primary Cinematic Dual-Layer Laser Ray from striker to ghost ball
           ctx.save();
+          if (hq) {
+            ctx.strokeStyle = glowBeamColor;
+            ctx.lineWidth = 5.5;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(prediction.cueStart.x, prediction.cueStart.y);
+            ctx.lineTo(prediction.ghostCenter.x, prediction.ghostCenter.y);
+            ctx.stroke();
+          }
+
           ctx.strokeStyle = linePrimaryColor;
-          ctx.lineWidth = 1.8;
-          ctx.setLineDash([7, 5]);
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([8, 5]);
+          ctx.lineDashOffset = -((nowMs * 0.028) % 13);
           ctx.beginPath();
           ctx.moveTo(prediction.cueStart.x, prediction.cueStart.y);
           ctx.lineTo(prediction.ghostCenter.x, prediction.ghostCenter.y);
           ctx.stroke();
           ctx.setLineDash([]);
 
-          // Ghost ball circle
+          // 3D Translucent Glass Ghost Sphere with Specular Glint
+          const gr = table.ballRadius;
+          if (hq) {
+            const ghostFill = ctx.createRadialGradient(
+              prediction.ghostCenter.x - gr * 0.3,
+              prediction.ghostCenter.y - gr * 0.3,
+              gr * 0.08,
+              prediction.ghostCenter.x,
+              prediction.ghostCenter.y,
+              gr
+            );
+            ghostFill.addColorStop(
+              0,
+              isIllegalHitWarning
+                ? 'rgba(254, 202, 202, 0.42)'
+                : 'rgba(255, 255, 255, 0.38)'
+            );
+            ghostFill.addColorStop(
+              0.7,
+              isIllegalHitWarning
+                ? 'rgba(239, 68, 68, 0.14)'
+                : 'rgba(186, 230, 253, 0.1)'
+            );
+            ghostFill.addColorStop(
+              1,
+              isIllegalHitWarning
+                ? 'rgba(239, 68, 68, 0.34)'
+                : 'rgba(255, 255, 255, 0.26)'
+            );
+            ctx.fillStyle = ghostFill;
+            ctx.beginPath();
+            ctx.arc(
+              prediction.ghostCenter.x,
+              prediction.ghostCenter.y,
+              gr,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+          }
+
           ctx.strokeStyle = isIllegalHitWarning
-            ? '#ef4444'
-            : 'rgba(255, 255, 255, 0.75)';
-          ctx.lineWidth = 1.6;
+            ? '#f87171'
+            : 'rgba(255, 255, 255, 0.85)';
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.arc(
             prediction.ghostCenter.x,
             prediction.ghostCenter.y,
-            table.ballRadius,
+            gr,
             0,
             Math.PI * 2
           );
           ctx.stroke();
 
-          // Target ball trajectory line
+          // Target ball trajectory line (with soft golden bloom!)
           if (prediction.hitBall && prediction.targetDir && !isIllegalHitWarning) {
-            ctx.strokeStyle = '#fbbf24';
-            ctx.lineWidth = 2.2;
+            const tx = prediction.hitBall.x + prediction.targetDir.x * targetRayLen;
+            const ty = prediction.hitBall.y + prediction.targetDir.y * targetRayLen;
+            if (hq) {
+              ctx.strokeStyle = 'rgba(251, 191, 36, 0.3)';
+              ctx.lineWidth = 5;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(prediction.hitBall.x, prediction.hitBall.y);
+              ctx.lineTo(tx, ty);
+              ctx.stroke();
+            }
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 2.1;
             ctx.beginPath();
             ctx.moveTo(prediction.hitBall.x, prediction.hitBall.y);
-            ctx.lineTo(
-              prediction.hitBall.x + prediction.targetDir.x * targetRayLen,
-              prediction.hitBall.y + prediction.targetDir.y * targetRayLen
-            );
+            ctx.lineTo(tx, ty);
             ctx.stroke();
           }
 
@@ -1034,14 +1235,39 @@ export default function BilliardsCanvas({
         }
       }
 
+      // 9. Atmospheric Floating Dust Motes Shimmering in Overhead Lamp Beams
+      if (hq) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        for (const dm of dustMotesRef.current) {
+          dm.x = (dm.x + dm.vx + 1) % 1;
+          dm.y = (dm.y + dm.vy + 1) % 1;
+          const mx = dm.x * pw;
+          const my = dm.y * ph;
+          const dLamp1 = Math.hypot(mx - pw * 0.3, my - ph * 0.5);
+          const dLamp2 = Math.hypot(mx - pw * 0.7, my - ph * 0.5);
+          const minLampD = Math.min(dLamp1, dLamp2);
+          if (minLampD < ph * 0.68) {
+            const lampFalloff = 1 - minLampD / (ph * 0.68);
+            const twinkle = 0.55 + 0.45 * Math.sin(nowMs * 0.002 + dm.phase);
+            ctx.globalAlpha = lampFalloff * twinkle * 0.24;
+            ctx.fillStyle = table.mode === 'russian' ? '#fef3c7' : '#e0f2fe';
+            ctx.beginPath();
+            ctx.arc(mx, my, dm.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
       // TV Broadcast Instant Replay Badge
       if (isReplaying) {
         ctx.save();
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
         ctx.beginPath();
-        ctx.roundRect(16, 14, 158, 30, 10);
+        ctx.roundRect(16, 14, 168, 30, 10);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(248, 113, 113, 0.75)';
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.8)';
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
@@ -1054,11 +1280,12 @@ export default function BilliardsCanvas({
         ctx.font = '800 12px system-ui, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText('ПОВТОР УДАРА', 44, 29.5);
+        ctx.fillText('КИНО-ПОВТОР', 44, 29.5);
         ctx.restore();
       }
 
-      ctx.restore();
+      ctx.restore(); // Restore playfield translate(rw, rw)
+      ctx.restore(); // Restore cinematic camera zoom/shake
     };
 
     rafId = requestAnimationFrame(render);
@@ -1075,6 +1302,9 @@ export default function BilliardsCanvas({
     dropAnimsRef,
     calloutsRef,
     particlesRef,
+    shockwavesRef,
+    cameraShakeRef,
+    clutchFocus,
     isRotated90,
     isReplaying,
   ]);

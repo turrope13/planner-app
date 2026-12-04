@@ -169,15 +169,27 @@ export default function ModeMenuView({
   };
 
   return (
-    <div
-      className={`flex flex-col w-full h-full overflow-hidden text-white ${
-        isPool
-          ? 'bg-gradient-to-br from-slate-950 via-[#0b2342] to-slate-950'
-          : 'bg-gradient-to-br from-[#0b1911] via-[#133320] to-[#1c0f0c]'
-      }`}
-    >
+    <div className="relative flex flex-col w-full h-full overflow-hidden bg-black text-white">
+      {/* Cinematic Club Hall Backdrop */}
+      <img
+        src={
+          isPool
+            ? '/assets/env-pool-arena-cinematic.jpg'
+            : '/assets/env-russian-club-cinematic.jpg'
+        }
+        alt=""
+        className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-35 scale-105 blur-[2px]"
+      />
+      <div
+        className={`pointer-events-none absolute inset-0 ${
+          isPool
+            ? 'bg-gradient-to-b from-slate-950/80 via-[#07182f]/80 to-slate-950/95'
+            : 'bg-gradient-to-b from-[#07120c]/80 via-[#0e2618]/80 to-[#140a08]/95'
+        }`}
+      />
+
       {/* HEADER */}
-      <header className="shrink-0 flex items-center justify-between gap-3 px-4 py-2.5 bg-black/40 backdrop-blur-md border-b border-white/10">
+      <header className="relative z-10 shrink-0 flex items-center justify-between gap-3 px-4 py-2.5 bg-black/50 backdrop-blur-md border-b border-white/10">
         <button
           onClick={onBackToHub}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold transition active:scale-95"
@@ -225,7 +237,7 @@ export default function ModeMenuView({
       </header>
 
       {/* NAVIGATION TABS */}
-      <div className="shrink-0 flex items-center justify-start sm:justify-center gap-1.5 sm:gap-2 px-4 py-2 bg-black/20 border-b border-white/5 overflow-x-auto">
+      <div className="relative z-10 shrink-0 flex items-center justify-start sm:justify-center gap-1.5 sm:gap-2 px-4 py-2 bg-black/35 backdrop-blur-sm border-b border-white/5 overflow-x-auto">
         {(
           [
             { id: 'play', label: 'Играть', icon: Play },
@@ -274,7 +286,7 @@ export default function ModeMenuView({
       </div>
 
       {/* TAB CONTENT */}
-      <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+      <main className="relative z-10 flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="max-w-5xl mx-auto">
           {/* ==================== TAB: PLAY ==================== */}
           {activeTab === 'play' && (
@@ -777,9 +789,13 @@ export default function ModeMenuView({
               {/* Luxury 3D Studio Cue Showcase Banner */}
               <div className="relative overflow-hidden rounded-3xl border border-amber-400/35 bg-slate-950 p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-2xl">
                 <img
-                  src="/assets/cues-showcase-pool-3d.png"
-                  alt="3D Мастерская киёв"
-                  className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-35"
+                src={
+                  isPool
+                    ? '/assets/cues-showcase-pool-3d.png'
+                    : '/assets/cues-showcase-russian-3d.png'
+                }
+                alt="3D Мастерская киёв"
+                className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-45"
                 />
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/85 via-black/60 to-transparent" />
                 <div className="relative z-10 max-w-lg">

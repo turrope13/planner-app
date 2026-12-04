@@ -29,6 +29,7 @@ import {
   FloatingCallout,
   GameMode,
   GlobalSettings,
+  ImpactShockwave,
   MatchState,
   MatchSubMode,
   PocketDropAnim,
@@ -131,6 +132,13 @@ export default function GameMatchView({
   const dropAnimsRef = useRef<PocketDropAnim[]>([]);
   const calloutsRef = useRef<FloatingCallout[]>([]);
   const particlesRef = useRef<ChalkParticle[]>([]);
+  const shockwavesRef = useRef<ImpactShockwave[]>([]);
+  const cameraShakeRef = useRef<number>(0);
+  const [clutchFocus, setClutchFocus] = useState<{
+    active: boolean;
+    x: number;
+    y: number;
+  } | null>(null);
 
   // Instant Replay recording & playback state
   const currentShotFramesRef = useRef<ReplayBallSnapshot[][]>([]);
@@ -322,6 +330,9 @@ export default function GameMatchView({
     dropAnimsRef.current = [];
     calloutsRef.current = [];
     particlesRef.current = [];
+    shockwavesRef.current = [];
+    cameraShakeRef.current = 0;
+    setClutchFocus(null);
     setPracticeUndo(null);
     setLastPotReplay(null);
     setIsReplaying(false);
@@ -400,6 +411,18 @@ export default function GameMatchView({
         particlesRef.current.push(...tracker.particles);
         tracker.particles = [];
       }
+      if (tracker.shockwaves.length > 0) {
+        shockwavesRef.current.push(...tracker.shockwaves);
+        tracker.shockwaves = [];
+      }
+      if (tracker.cameraImpulse > 0) {
+        cameraShakeRef.current = Math.max(
+          cameraShakeRef.current,
+          tracker.cameraImpulse
+        );
+        tracker.cameraImpulse = 0;
+      }
+      setClutchFocus(null);
       currentShotFramesRef.current = [
         ballsRef.current.map((b) => ({
           id: b.id,
@@ -427,17 +450,71 @@ export default function GameMatchView({
     [table, subMode]
   );
 
-  // Main Physics Step Loop when phase === 'shooting'
+  // Main Physics Step Loop when phase === 'shooting' (with Dramatic Clutch Bullet-Time Slow-Mo!)
   useEffect(() => {
     if (matchState.phase !== 'shooting') return;
     let rafId = 0;
+    let slowMoFramesUsed = 0;
 
     const tick = () => {
       const tracker = activeShotRef.current;
       if (!tracker) return;
 
-      const stillMoving = stepPhysicsFrame(ballsRef.current, table, tracker);
-      if (currentShotFramesRef.current.length < 480) {
+      // Detect Cinematic Match-Point Clutch Moment!
+      let activeClutch: { active: boolean; x: number; y: number } | null = null;
+      if (settings.highQualityGraphics && slowMoFramesUsed < 56) {
+        const st = matchStateRef.current;
+        const curP = st.players[st.currentPlayer];
+        const poolOnEight =
+          st.mode === 'pool' &&
+          !st.isOpenTable &&
+          hasClearedPoolGroup(ballsRef.current, curP.group);
+        const rusOnMatchBall = st.mode === 'russian' && curP.score === 7;
+        const challengeFinalPot =
+          st.subMode === 'challenge' &&
+          (st.challengePotsCount ?? 0) + 1 >= (challengeLevel?.targetPots ?? 1);
+
+        if (poolOnEight || rusOnMatchBall || challengeFinalPot) {
+          for (const b of ballsRef.current) {
+            if (b.pocketed) continue;
+            if (poolOnEight && b.id !== 8) continue;
+            if (challengeFinalPot && b.id === st.cueBallId && st.mode === 'pool') continue;
+            const spd = Math.hypot(b.vx, b.vy);
+            if (spd < 0.55) continue;
+            const ux = b.vx / spd;
+            const uy = b.vy / spd;
+            for (const pk of table.pockets) {
+              const dx = pk.x - b.x;
+              const dy = pk.y - b.y;
+              const dist = Math.hypot(dx, dy);
+              if (dist > pk.dropRadius && dist < 84) {
+                const align = (dx * ux + dy * uy) / dist;
+                if (align > 0.86) {
+                  activeClutch = { active: true, x: pk.x, y: pk.y };
+                  break;
+                }
+              }
+            }
+            if (activeClutch) break;
+          }
+        }
+      }
+
+      if (activeClutch) {
+        slowMoFramesUsed += 1;
+        setClutchFocus(activeClutch);
+      } else {
+        setClutchFocus((prev) => (prev ? null : prev));
+      }
+
+      const timeScale = activeClutch ? 0.28 : 1.0;
+      const stillMoving = stepPhysicsFrame(
+        ballsRef.current,
+        table,
+        tracker,
+        timeScale
+      );
+      if (currentShotFramesRef.current.length < 520) {
         currentShotFramesRef.current.push(
           ballsRef.current.map((b) => ({
             id: b.id,
@@ -457,10 +534,26 @@ export default function GameMatchView({
         calloutsRef.current.push(...tracker.callouts);
         tracker.callouts = [];
       }
+      if (tracker.particles.length > 0) {
+        particlesRef.current.push(...tracker.particles);
+        tracker.particles = [];
+      }
+      if (tracker.shockwaves.length > 0) {
+        shockwavesRef.current.push(...tracker.shockwaves);
+        tracker.shockwaves = [];
+      }
+      if (tracker.cameraImpulse > 0) {
+        cameraShakeRef.current = Math.max(
+          cameraShakeRef.current,
+          tracker.cameraImpulse
+        );
+        tracker.cameraImpulse = 0;
+      }
 
       if (stillMoving) {
         rafId = requestAnimationFrame(tick);
       } else {
+        setClutchFocus(null);
         // Shot finished! Resolve rules, turns, stats & achievements!
         const summary = buildShotSummary(tracker);
         activeShotRef.current = null;
@@ -515,6 +608,8 @@ export default function GameMatchView({
     matchState.phase,
     table,
     subMode,
+    settings.highQualityGraphics,
+    challengeLevel,
     enqueueToasts,
     autoOrientAimToBestBall,
   ]);
@@ -800,13 +895,54 @@ export default function GameMatchView({
     hasClearedPoolGroup(ballsRef.current, activePlayer.group);
 
   return (
-    <div
-      className={`relative flex flex-col w-full h-full select-none overflow-hidden ${
-        mode === 'pool'
-          ? 'bg-gradient-to-b from-slate-950 via-[#09182c] to-slate-950'
-          : 'bg-gradient-to-b from-[#0b1610] via-[#13261a] to-[#09120d]'
-      } text-white`}
-    >
+    <div className="relative flex flex-col w-full h-full select-none overflow-hidden bg-black text-white">
+      {/* CINEMATIC 3D BILLIARD CLUB ENVIRONMENT BACKDROP + THEATER VIGNETTE */}
+      <img
+        src={
+          mode === 'pool'
+            ? '/assets/env-pool-arena-cinematic.jpg'
+            : '/assets/env-russian-club-cinematic.jpg'
+        }
+        alt=""
+        className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-50 scale-105 blur-[2px]"
+      />
+      <div
+        style={{
+          background:
+            mode === 'pool'
+              ? 'radial-gradient(circle at 50% 52%, rgba(8,24,48,0.35) 0%, rgba(3,7,18,0.88) 78%, rgba(0,0,0,0.96) 100%)'
+              : 'radial-gradient(circle at 50% 52%, rgba(12,34,20,0.35) 0%, rgba(6,13,9,0.88) 78%, rgba(0,0,0,0.96) 100%)',
+        }}
+        className="pointer-events-none absolute inset-0"
+      />
+
+      {/* ANAMORPHIC 2.35:1 CINEMA LETTERBOX BARS (Clutch Bullet-Time Slow-Mo & Instant Replay!) */}
+      <AnimatePresence>
+        {(clutchFocus?.active || isReplaying) && (
+          <>
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 22, opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.25 }}
+              className="pointer-events-none absolute top-0 inset-x-0 z-30 bg-black/95 border-b border-amber-400/25"
+            />
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 22, opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.25 }}
+              className="pointer-events-none absolute bottom-0 inset-x-0 z-30 bg-black/95 border-t border-amber-400/25 flex items-center justify-center"
+            >
+              {clutchFocus?.active && (
+                <span className="text-[9px] font-black uppercase tracking-[0.25em] text-amber-300 animate-pulse">
+                  ● РЕШАЮЩИЙ УДАР • SLOW-MO ●
+                </span>
+              )}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
       {/* ACHIEVEMENT UNLOCKED TOAST BANNER */}
       <AnimatePresence>
         {toastQueue.length > 0 && (
@@ -1233,6 +1369,9 @@ export default function GameMatchView({
             dropAnimsRef={dropAnimsRef}
             calloutsRef={calloutsRef}
             particlesRef={particlesRef}
+            shockwavesRef={shockwavesRef}
+            cameraShakeRef={cameraShakeRef}
+            clutchFocus={clutchFocus}
             table={table}
             cueSkin={cueSkin}
             matchState={matchState}
