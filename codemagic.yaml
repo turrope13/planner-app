@@ -1,6 +1,6 @@
 workflows:
   android-workflow:
-    name: Android Workflow
+    name: Android Workflow (Billiards 2-in-1)
     max_build_duration: 60
     environment:
       node: latest
@@ -10,11 +10,22 @@ workflows:
         script: npm install
       - name: Build Next.js
         script: npm run build
-      - name: Add Android platform
+      - name: Add Android platform & set Landscape orientation
         script: |
           npm install @capacitor/android
           npx cap add android
           npx cap sync
+          node -e "
+            const fs = require('fs');
+            const p = 'android/app/src/main/AndroidManifest.xml';
+            if (fs.existsSync(p)) {
+              let xml = fs.readFileSync(p, 'utf8');
+              if (!xml.includes('android:screenOrientation')) {
+                xml = xml.replace('<activity', '<activity android:screenOrientation=\"sensorLandscape\"');
+                fs.writeFileSync(p, xml, 'utf8');
+              }
+            }
+          "
       - name: Build Android APK
         script: |
           cd android

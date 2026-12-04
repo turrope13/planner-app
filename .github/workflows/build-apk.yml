@@ -1,0 +1,92 @@
+name: Build Android APK (Бильярд 2-в-1)
+
+on:
+  push:
+    branches:
+      - 'arena/**'
+      - 'main'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies & build static web bundle
+        run: |
+          npm ci
+          npm run build
+
+      - name: Generate Capacitor Android project & configure Landscape + Icons
+        run: |
+          npx cap add android
+          npx cap sync android
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/src/main/AndroidManifest.xml";
+            if (fs.existsSync(p)) {
+              let xml = fs.readFileSync(p, "utf8");
+              if (!xml.includes("android:screenOrientation")) {
+                xml = xml.replace("<activity", "<activity android:screenOrientation=\"sensorLandscape\"");
+                fs.writeFileSync(p, xml, "utf8");
+              }
+            }
+          '
+          for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+            if [ -d "android/app/src/main/res/$dir" ]; then
+              cp public/android-chrome-512x512.png "android/app/src/main/res/$dir/ic_launcher.png"
+              cp public/android-chrome-512x512.png "android/app/src/main/res/$dir/ic_launcher_round.png"
+              cp public/android-chrome-512x512.png "android/app/src/main/res/$dir/ic_launcher_foreground.png"
+            fi
+          done
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      - name: Build Debug APK via Gradle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare APK file
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk billiards-2in1.apk
+          ls -lh billiards-2in1.apk
+
+      - name: Upload APK to GitHub Actions Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: billiards-2in1-apk
+          path: billiards-2in1.apk
+          if-no-files-found: error
+
+      - name: Publish APK to GitHub Releases for direct download
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="apk-v1.0.${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" billiards-2in1.apk \
+            --target "${GITHUB_SHA}" \
+            --title "Бильярд 2-в-1 v1.0.${GITHUB_RUN_NUMBER} (Android APK)" \
+            --notes "Готовый установочный Android APK игры «Бильярд 2-в-1» (Американский пул 8-Ball + Русский бильярд Свободная пирамида). Прямая установка на смартфон или планшет Android."

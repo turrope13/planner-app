@@ -1,11 +1,12 @@
 {
-  "name": "Planner - Tasks & Habits",
-  "short_name": "Planner",
-  "description": "Minimalist task and habit planner",
+  "name": "Бильярд 2-в-1: Пул и Пирамида",
+  "short_name": "Бильярд 2-в-1",
+  "description": "Американский пул (8-Ball) и Русский бильярд (Свободная пирамида) с раздельными достижениями",
   "start_url": "/",
-  "display": "standalone",
-  "background_color": "#f9fafb",
-  "theme_color": "#6366f1",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#050811",
+  "theme_color": "#09182c",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",

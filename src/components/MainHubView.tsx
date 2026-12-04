@@ -1,0 +1,700 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Settings,
+  Trophy,
+  ChevronRight,
+  Volume2,
+  Vibrate,
+  Sliders,
+  Sparkles,
+  Maximize2,
+  Smartphone,
+  X,
+  User,
+  Download,
+  Upload,
+  Search,
+} from 'lucide-react';
+import { GameMode, GlobalSettings } from '@/types/billiards';
+import {
+  exportAllGameDataJson,
+  importAllGameDataJson,
+  loadGlobalSettings,
+  loadModeAchievements,
+  loadModeStats,
+} from '@/lib/storage';
+import {
+  computeModeRank,
+  loadTournamentState,
+  RankInfo,
+} from '@/lib/tournament';
+
+interface MainHubViewProps {
+  settings: GlobalSettings;
+  onUpdateSettings: (next: GlobalSettings) => void;
+  onSelectMode: (mode: GameMode) => void;
+}
+
+const AVATAR_OPTIONS = ['🎱', '👑', '🦅', '🦁', '⚡', '🎯', '🐯', '💎'];
+
+export default function MainHubView({
+  settings,
+  onUpdateSettings,
+  onSelectMode,
+}: MainHubViewProps) {
+  const [showSettings, setShowSettings] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [poolSummary, setPoolSummary] = useState<{
+    wins: number;
+    matches: number;
+    unlocked: number;
+    totalAch: number;
+    trophies: number;
+    rank: RankInfo | null;
+  }>({
+    wins: 0,
+    matches: 0,
+    unlocked: 0,
+    totalAch: 18,
+    trophies: 0,
+    rank: null,
+  });
+  const [rusSummary, setRusSummary] = useState<{
+    wins: number;
+    matches: number;
+    unlocked: number;
+    totalAch: number;
+    trophies: number;
+    rank: RankInfo | null;
+  }>({
+    wins: 0,
+    matches: 0,
+    unlocked: 0,
+    totalAch: 18,
+    trophies: 0,
+    rank: null,
+  });
+
+  const refreshSummaries = useCallback(() => {
+    const pStats = loadModeStats('pool');
+    const pAch = loadModeAchievements('pool');
+    const pCup = loadTournamentState('pool');
+    setPoolSummary({
+      wins: pStats.matchesWon,
+      matches: pStats.matchesPlayed,
+      unlocked: pAch.filter((a) => a.unlocked).length,
+      totalAch: pAch.length,
+      trophies: pCup.trophiesWon,
+      rank: computeModeRank('pool', pStats, pCup.trophiesWon),
+    });
+
+    const rStats = loadModeStats('russian');
+    const rAch = loadModeAchievements('russian');
+    const rCup = loadTournamentState('russian');
+    setRusSummary({
+      wins: rStats.matchesWon,
+      matches: rStats.matchesPlayed,
+      unlocked: rAch.filter((a) => a.unlocked).length,
+      totalAch: rAch.length,
+      trophies: rCup.trophiesWon,
+      rank: computeModeRank('russian', rStats, rCup.trophiesWon),
+    });
+  }, []);
+
+  useEffect(() => {
+    refreshSummaries();
+  }, [refreshSummaries]);
+
+  const handleExportSave = () => {
+    const json = exportAllGameDataJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `billiards-2in1-save-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setBackupNotice('Резервная копия успешно сохранена в файл .json!');
+  };
+
+  const handleImportSave = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const ok = importAllGameDataJson(String(reader.result ?? ''));
+      if (ok) {
+        setBackupNotice('Сохранения обоих разделов успешно восстановлены!');
+        onUpdateSettings(loadGlobalSettings());
+        refreshSummaries();
+      } else {
+        setBackupNotice('Ошибка: файл не является корректным сохранением Бильярда 2-в-1.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleRequestFullscreenLandscape = async () => {
+    try {
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      }
+      const scr = screen as Screen & {
+        orientation?: { lock?: (mode: string) => Promise<void> };
+      };
+      if (scr.orientation?.lock) {
+        await scr.orientation.lock('landscape');
+      }
+    } catch {
+      // Fallback: toggle CSS 90deg landscape helper
+      onUpdateSettings({
+        ...settings,
+        forceLandscapeRotate: !settings.forceLandscapeRotate,
+      });
+    }
+  };
+
+  return (
+    <div className="relative flex flex-col w-full h-full overflow-y-auto bg-gradient-to-br from-[#060913] via-[#0d1726] to-[#0a1610] text-white select-none">
+      {/* Subtle ambient glow blobs */}
+      <div className="pointer-events-none fixed -top-24 -left-24 w-96 h-96 rounded-full bg-sky-500/15 blur-3xl" />
+      <div className="pointer-events-none fixed -bottom-24 -right-24 w-96 h-96 rounded-full bg-emerald-500/15 blur-3xl" />
+
+      {/* TOP BAR */}
+      <header className="relative z-10 flex items-center justify-between px-4 sm:px-8 py-3 border-b border-white/10 bg-black/30 backdrop-blur-md">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 font-black flex items-center justify-center text-lg shadow-lg shadow-amber-500/25">
+            8•П
+          </div>
+          <div>
+            <h1 className="text-base sm:text-xl font-black tracking-tight flex items-center gap-2">
+              <span>БИЛЬЯРД 2-в-1</span>
+              <span className="hidden sm:inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                Android Edition
+              </span>
+            </h1>
+            <p className="text-[11px] text-slate-400">
+              Два независимых бильярда • Раздельная статистика и ачивки
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              setBackupNotice(null);
+              setShowProfile(true);
+            }}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-xs font-extrabold text-amber-200 transition active:scale-95"
+            title="Профиль игрока и резервное копирование сохранений"
+          >
+            <span>{settings.playerAvatar || '🎱'}</span>
+            <span className="max-w-[92px] truncate">
+              {settings.playerName || 'Вы'}
+            </span>
+          </button>
+
+          <button
+            onClick={() =>
+              onUpdateSettings({
+                ...settings,
+                forceLandscapeRotate: !settings.forceLandscapeRotate,
+              })
+            }
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition active:scale-95 ${
+              settings.forceLandscapeRotate
+                ? 'bg-amber-400/25 border-amber-400 text-amber-200'
+                : 'bg-white/10 border-white/10 text-slate-200 hover:bg-white/20'
+            }`}
+            title="Повернуть интерфейс горизонтально на вертикальном экране"
+          >
+            <Smartphone className="w-4 h-4" />
+            <span className="hidden md:inline">Поворот 90°</span>
+          </button>
+
+          <button
+            onClick={handleRequestFullscreenLandscape}
+            className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold transition active:scale-95"
+            title="Полный экран (Landscape)"
+          >
+            <Maximize2 className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={() => setShowSettings(true)}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold transition active:scale-95"
+          >
+            <Settings className="w-4 h-4 text-amber-300" />
+            <span>Настройки</span>
+          </button>
+        </div>
+      </header>
+
+      {/* MAIN TWO GAME MODE CARDS */}
+      <main className="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-6 md:p-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 max-w-5xl w-full">
+          {/* ==================== CARD 1: AMERICAN POOL ==================== */}
+          <motion.button
+            whileHover={{ y: -4 }}
+            whileTap={{ scale: 0.985 }}
+            onClick={() => onSelectMode('pool')}
+            className="group text-left relative overflow-hidden rounded-3xl p-5 sm:p-6 bg-gradient-to-br from-[#0e3f6e]/90 via-[#0a294a]/95 to-slate-950 border-2 border-sky-400/35 hover:border-sky-300 shadow-[0_16px_40px_rgba(2,132,199,0.22)] flex flex-col justify-between min-h-[250px] transition"
+          >
+            {/* Decorative Pool Balls Graphic */}
+            <div className="pointer-events-none absolute -right-4 -top-4 flex items-center opacity-90">
+              <div className="w-16 h-16 rounded-full bg-gradient-to-br from-yellow-300 to-amber-500 shadow-lg flex items-center justify-center border-2 border-white/30 translate-x-4 translate-y-4">
+                <span className="w-6 h-6 rounded-full bg-white text-slate-950 text-xs font-black flex items-center justify-center">
+                  1
+                </span>
+              </div>
+              <div className="w-20 h-20 rounded-full bg-gradient-to-br from-neutral-700 via-neutral-900 to-black shadow-2xl flex items-center justify-center border-2 border-white/20">
+                <span className="w-8 h-8 rounded-full bg-white text-slate-950 text-sm font-black flex items-center justify-center">
+                  8
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-400/20 border border-sky-300/30 text-sky-200 text-[11px] font-extrabold uppercase tracking-wider">
+                <span>Раздел 1</span> • <span>8-Ball Pool</span>
+              </div>
+
+              <h2 className="text-xl sm:text-2xl font-black mt-3 tracking-tight text-white group-hover:text-sky-200 transition">
+                Американский пул
+              </h2>
+              <p className="text-xs sm:text-sm text-sky-100/80 mt-1.5 max-w-md leading-relaxed">
+                Турнирный стол 2:1 с широкими лузами, сплошные и полосатые шары, «шар в руке» при фоле и решающий удар по чёрной восьмёрке в заказанную лузу.
+              </p>
+
+              {poolSummary.rank && (
+                <div className="mt-3 p-2.5 rounded-2xl bg-black/30 border border-white/10">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-extrabold text-sky-200">
+                      {poolSummary.rank.badge} {poolSummary.rank.title}
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-300">
+                      {poolSummary.rank.currentXp} XP
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      style={{ width: `${poolSummary.rank.progressPct}%` }}
+                      className="h-full bg-gradient-to-r from-sky-400 to-cyan-300"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 pt-3.5 border-t border-white/10 flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-black/35 border border-white/10">
+                  <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="font-bold text-amber-200">
+                    {poolSummary.unlocked}/{poolSummary.totalAch}
+                  </span>
+                </div>
+                <div className="px-2.5 py-1 rounded-xl bg-black/35 border border-white/10 text-slate-200 font-semibold">
+                  Побед: {poolSummary.wins}
+                </div>
+                {poolSummary.trophies > 0 && (
+                  <div className="px-2.5 py-1 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-200 font-bold">
+                    🏆 {poolSummary.trophies}
+                  </div>
+                )}
+              </div>
+
+              <span className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-sky-400 text-slate-950 font-black text-xs group-hover:bg-sky-300 transition">
+                Играть <ChevronRight className="w-4 h-4" />
+              </span>
+            </div>
+          </motion.button>
+
+          {/* ==================== CARD 2: RUSSIAN BILLIARDS ==================== */}
+          <motion.button
+            whileHover={{ y: -4 }}
+            whileTap={{ scale: 0.985 }}
+            onClick={() => onSelectMode('russian')}
+            className="group text-left relative overflow-hidden rounded-3xl p-5 sm:p-6 bg-gradient-to-br from-[#13522c]/90 via-[#0d351d]/95 to-[#24100d] border-2 border-amber-400/35 hover:border-amber-300 shadow-[0_16px_40px_rgba(16,185,129,0.2)] flex flex-col justify-between min-h-[250px] transition"
+          >
+            {/* Decorative Russian Pyramid Ivory + Burgundy Balls Graphic */}
+            <div className="pointer-events-none absolute -right-4 -top-4 flex items-center opacity-95">
+              <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[#b91c32] to-[#570a15] shadow-lg flex items-center justify-center border-2 border-amber-300/40 translate-x-4 translate-y-4" />
+              <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[#fdfbf3] via-[#ebe3cc] to-[#bfb393] shadow-2xl flex items-center justify-center border-2 border-amber-200/40">
+                <span className="w-8 h-8 rounded-full border border-slate-800/60 text-slate-900 font-serif text-sm font-black flex items-center justify-center">
+                  15
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-300/30 text-amber-200 text-[11px] font-extrabold uppercase tracking-wider">
+                <span>Раздел 2</span> • <span>Свободная пирамида</span>
+              </div>
+
+              <h2 className="text-xl sm:text-2xl font-black mt-3 tracking-tight text-white group-hover:text-amber-200 transition">
+                Русский бильярд
+              </h2>
+              <p className="text-xs sm:text-sm text-emerald-100/80 mt-1.5 max-w-md leading-relaxed">
+                Классическое зелёное сукно, тяжёлые белые шары и строгие узкие лузы. Бейте ЛЮБЫМ шаром на столе — в зачёт идут и «чужие», и «свояки» до 8 шаров!
+              </p>
+
+              {rusSummary.rank && (
+                <div className="mt-3 p-2.5 rounded-2xl bg-black/30 border border-white/10">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-extrabold text-amber-200">
+                      {rusSummary.rank.badge} {rusSummary.rank.title}
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-300">
+                      {rusSummary.rank.currentXp} XP
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      style={{ width: `${rusSummary.rank.progressPct}%` }}
+                      className="h-full bg-gradient-to-r from-amber-400 to-emerald-400"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 pt-3.5 border-t border-white/10 flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-black/35 border border-white/10">
+                  <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="font-bold text-amber-200">
+                    {rusSummary.unlocked}/{rusSummary.totalAch}
+                  </span>
+                </div>
+                <div className="px-2.5 py-1 rounded-xl bg-black/35 border border-white/10 text-slate-200 font-semibold">
+                  Побед: {rusSummary.wins}
+                </div>
+                {rusSummary.trophies > 0 && (
+                  <div className="px-2.5 py-1 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-200 font-bold">
+                    🏆 {rusSummary.trophies}
+                  </div>
+                )}
+              </div>
+
+              <span className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 font-black text-xs group-hover:bg-amber-300 transition">
+                Играть <ChevronRight className="w-4 h-4" />
+              </span>
+            </div>
+          </motion.button>
+        </div>
+      </main>
+
+      {/* GLOBAL SETTINGS MODAL */}
+      <AnimatePresence>
+        {showSettings && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+            onClick={() => setShowSettings(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.92, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-slate-900 border border-white/15 rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-2xl space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-black flex items-center gap-2">
+                  <Settings className="w-5 h-5 text-amber-400" /> Общие настройки
+                </h2>
+                <button
+                  onClick={() => setShowSettings(false)}
+                  className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3 text-sm">
+                {/* Sound Toggle & Volume */}
+                <div className="p-3 rounded-2xl bg-white/5 border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-2 font-bold">
+                      <Volume2 className="w-4 h-4 text-emerald-400" /> Звуковые эффекты
+                    </span>
+                    <button
+                      onClick={() =>
+                        onUpdateSettings({
+                          ...settings,
+                          soundEnabled: !settings.soundEnabled,
+                        })
+                      }
+                      className={`px-3 py-1 rounded-xl text-xs font-black ${
+                        settings.soundEnabled
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'bg-white/10 text-slate-400'
+                      }`}
+                    >
+                      {settings.soundEnabled ? 'ВКЛ' : 'ВЫКЛ'}
+                    </button>
+                  </div>
+
+                  {settings.soundEnabled && (
+                    <div className="flex items-center gap-3 pt-1">
+                      <span className="text-xs text-slate-400 w-24">Громкость</span>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={1}
+                        step={0.05}
+                        value={settings.soundVolume}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            ...settings,
+                            soundVolume: parseFloat(e.target.value),
+                          })
+                        }
+                        className="flex-1 accent-amber-400"
+                      />
+                      <span className="text-xs font-bold w-10 text-right">
+                        {Math.round(settings.soundVolume * 100)}%
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Vibration */}
+                <div className="p-3 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between">
+                  <span className="flex items-center gap-2 font-bold">
+                    <Vibrate className="w-4 h-4 text-sky-400" /> Вибрация при ударе
+                  </span>
+                  <button
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...settings,
+                        vibrationEnabled: !settings.vibrationEnabled,
+                      })
+                    }
+                    className={`px-3 py-1 rounded-xl text-xs font-black ${
+                      settings.vibrationEnabled
+                        ? 'bg-sky-400 text-slate-950'
+                        : 'bg-white/10 text-slate-400'
+                    }`}
+                  >
+                    {settings.vibrationEnabled ? 'ВКЛ' : 'ВЫКЛ'}
+                  </button>
+                </div>
+
+                {/* Aim Sensitivity */}
+                <div className="p-3 rounded-2xl bg-white/5 border border-white/10 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-2 font-bold">
+                      <Sliders className="w-4 h-4 text-amber-400" /> Чувствительность прицела
+                    </span>
+                    <span className="text-xs font-bold text-amber-300">
+                      {settings.aimSensitivity.toFixed(1)}x
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.4}
+                    max={1.8}
+                    step={0.1}
+                    value={settings.aimSensitivity}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        ...settings,
+                        aimSensitivity: parseFloat(e.target.value),
+                      })
+                    }
+                    className="w-full accent-amber-400"
+                  />
+                </div>
+
+                {/* Sniper Aim Magnifier 2.8x */}
+                <div className="p-3 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between">
+                  <span className="flex items-center gap-2 font-bold">
+                    <Search className="w-4 h-4 text-sky-300" /> Прицельная лупа 2.8x (Зум)
+                  </span>
+                  <button
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...settings,
+                        showAimMagnifier: !settings.showAimMagnifier,
+                      })
+                    }
+                    className={`px-3 py-1 rounded-xl text-xs font-black ${
+                      settings.showAimMagnifier
+                        ? 'bg-sky-400 text-slate-950'
+                        : 'bg-white/10 text-slate-400'
+                    }`}
+                  >
+                    {settings.showAimMagnifier ? 'ВКЛ' : 'ВЫКЛ'}
+                  </button>
+                </div>
+
+                {/* Graphics Quality */}
+                <div className="p-3 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between">
+                  <span className="flex items-center gap-2 font-bold">
+                    <Sparkles className="w-4 h-4 text-purple-400" /> Высокая графика (3D блики и тени)
+                  </span>
+                  <button
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...settings,
+                        highQualityGraphics: !settings.highQualityGraphics,
+                      })
+                    }
+                    className={`px-3 py-1 rounded-xl text-xs font-black ${
+                      settings.highQualityGraphics
+                        ? 'bg-purple-400 text-slate-950'
+                        : 'bg-white/10 text-slate-400'
+                    }`}
+                  >
+                    {settings.highQualityGraphics ? 'ВЫСОКАЯ' : 'БАЗОВАЯ'}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setShowSettings(false)}
+                className="w-full py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm transition"
+              >
+                Сохранить и закрыть
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* PLAYER PROFILE & SAVE BACKUP MODAL */}
+      <AnimatePresence>
+        {showProfile && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+            onClick={() => setShowProfile(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.92, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-slate-900 border border-amber-400/30 rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-2xl space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-black flex items-center gap-2">
+                  <User className="w-5 h-5 text-amber-400" /> Профиль и Сохранения
+                </h2>
+                <button
+                  onClick={() => setShowProfile(false)}
+                  className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Player Name & Avatar */}
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-400 mb-1">
+                    Имя игрока (в матчах и сетке Кубков):
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={18}
+                    value={settings.playerName}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        ...settings,
+                        playerName: e.target.value,
+                      })
+                    }
+                    placeholder="Введите имя..."
+                    className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/15 text-sm font-bold text-white focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+
+                <div>
+                  <div className="text-xs font-bold text-slate-400 mb-1.5">
+                    Эмблема профиля:
+                  </div>
+                  <div className="grid grid-cols-8 gap-1.5">
+                    {AVATAR_OPTIONS.map((av) => (
+                      <button
+                        key={av}
+                        onClick={() =>
+                          onUpdateSettings({ ...settings, playerAvatar: av })
+                        }
+                        className={`h-9 rounded-xl text-lg flex items-center justify-center border transition ${
+                          settings.playerAvatar === av
+                            ? 'bg-amber-400/25 border-amber-400 scale-105'
+                            : 'bg-white/5 border-white/10 hover:bg-white/15'
+                        }`}
+                      >
+                        {av}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Portable JSON Save Export / Import */}
+              <div className="pt-3 border-t border-white/10 space-y-2">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                  Резервная копия прогресса (.json)
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Экспортируйте все достижения, ранги, кубки и кии обоих разделов (`pool_*` и `russian_*`) в файл или перенесите прогресс на другое устройство.
+                </p>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    onClick={handleExportSave}
+                    className="py-2.5 px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Download className="w-4 h-4" /> Скачать .json
+                  </button>
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="py-2.5 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Upload className="w-4 h-4" /> Загрузить .json
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={handleImportSave}
+                    className="hidden"
+                  />
+                </div>
+
+                {backupNotice && (
+                  <div className="p-2.5 rounded-xl bg-amber-400/15 border border-amber-400/30 text-xs font-bold text-amber-200 text-center">
+                    {backupNotice}
+                  </div>
+                )}
+              </div>
+
+              <button
+                onClick={() => setShowProfile(false)}
+                className="w-full py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm transition"
+              >
+                Готово
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

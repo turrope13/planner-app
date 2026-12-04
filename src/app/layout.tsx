@@ -2,13 +2,14 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Planner",
-  description: "Minimalist task and habit planner",
+  title: "Бильярд 2-в-1 — Американский пул и Русский бильярд",
+  description:
+    "Мобильная игра для Android: Американский пул (8-Ball) и Русский бильярд (Свободная пирамида) с независимыми достижениями и статистикой",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
-    title: "Planner",
+    statusBarStyle: "black-translucent",
+    title: "Бильярд 2-в-1",
   },
   icons: {
     icon: "/android-chrome-192x192.png",
@@ -17,11 +18,12 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#6366f1",
+  themeColor: "#09182c",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
@@ -31,7 +33,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ru">
-      <body>{children}</body>
+      <body className="bg-black text-white antialiased overflow-hidden">
+        {children}
+      </body>
     </html>
   );
 }
